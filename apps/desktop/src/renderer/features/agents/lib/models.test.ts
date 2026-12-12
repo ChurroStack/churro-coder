@@ -8,6 +8,7 @@ import {
   formatModelLabel,
   formatThinkingLabel,
   getDefaultCodexModel,
+  getModelContextWindow,
   resolveCodexModel
 } from './models';
 
@@ -68,12 +69,16 @@ describe('formatModelLabel', () => {
     expect(formatModelLabel(undefined)).toBe('');
   });
 
-  test('opus → Claude Opus 5', () => {
-    expect(formatModelLabel('opus')).toBe('Claude Opus 5');
+  test('opus → Claude Opus 5.5', () => {
+    expect(formatModelLabel('opus')).toBe('Claude Opus 5.5');
   });
 
-  test('opus[1m] → Claude Opus 5 1M (exact-id match wins)', () => {
-    expect(formatModelLabel('opus[1m]')).toBe('Claude Opus 5 1M');
+  test('opus[1m] → Claude Opus 5.5 1M (exact-id match wins)', () => {
+    expect(formatModelLabel('opus[1m]')).toBe('Claude Opus 5.5 1M');
+  });
+
+  test('claude-opus-5-5 → Claude Opus 5.5 (exact-id match for pinned version)', () => {
+    expect(formatModelLabel('claude-opus-5-5')).toBe('Claude Opus 5.5');
   });
 
   test('claude-opus-5 → Claude Opus 5 (exact-id match for pinned version)', () => {
@@ -88,20 +93,32 @@ describe('formatModelLabel', () => {
     expect(formatModelLabel('claude-opus-4-6')).toBe('Claude Opus 4.6');
   });
 
-  test('sonnet → Claude Sonnet 5', () => {
-    expect(formatModelLabel('sonnet')).toBe('Claude Sonnet 5');
+  test('sonnet → Claude Sonnet 5.5', () => {
+    expect(formatModelLabel('sonnet')).toBe('Claude Sonnet 5.5');
   });
 
-  test('haiku → Claude Haiku 4.5', () => {
-    expect(formatModelLabel('haiku')).toBe('Claude Haiku 4.5');
+  test('haiku → Claude Haiku 5.5', () => {
+    expect(formatModelLabel('haiku')).toBe('Claude Haiku 5.5');
   });
 
-  test('fable → Claude Fable 5', () => {
-    expect(formatModelLabel('fable')).toBe('Claude Fable 5');
+  test('fable → Claude Fable 5.2', () => {
+    expect(formatModelLabel('fable')).toBe('Claude Fable 5.2');
   });
 
   test('opusplan → Opus Plan auto (CLI-only alias)', () => {
     expect(formatModelLabel('opusplan')).toBe('Opus Plan auto');
+  });
+
+  test('gpt-6.2-sol → GPT-6.2-Sol', () => {
+    expect(formatModelLabel('gpt-6.2-sol')).toBe('GPT-6.2-Sol');
+  });
+
+  test('gpt-6.2-sol/high (effort suffix) keeps the model label', () => {
+    expect(formatModelLabel('gpt-6.2-sol/high')).toBe('GPT-6.2-Sol');
+  });
+
+  test('retired gpt-5.6-sol still resolves a label (legacy list)', () => {
+    expect(formatModelLabel('gpt-5.6-sol')).toBe('GPT-5.6-Sol');
   });
 
   test('gpt-5.4 → GPT-5.4', () => {
@@ -137,6 +154,17 @@ describe('resolveCodexModel', () => {
 
   test('returns the configured default model when the id is retired', () => {
     expect(resolveCodexModel('gpt-5.3-codex')?.id).toBe(DEFAULT_CODEX_MODEL_ID);
+    expect(resolveCodexModel('gpt-5.6-sol')?.id).toBe(DEFAULT_CODEX_MODEL_ID);
+  });
+
+  test('the default Codex model is gpt-6.2-sol', () => {
+    expect(DEFAULT_CODEX_MODEL_ID).toBe('gpt-6.2-sol');
+  });
+
+  test('retired ids keep their context window via the legacy lists', () => {
+    expect(getModelContextWindow('claude-opus-4-7')).toBe(200_000);
+    expect(getModelContextWindow('gpt-5.5')).toBe(272_000);
+    expect(getModelContextWindow('gpt-6.2-sol')).toBe(500_000);
   });
 });
 
