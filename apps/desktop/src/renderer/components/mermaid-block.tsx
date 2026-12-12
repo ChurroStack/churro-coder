@@ -27,23 +27,17 @@ const getMermaid = () => {
   return mermaidPromise;
 };
 
-// Clean up mermaid error SVGs that get added to the DOM
-const cleanupMermaidErrors = () => {
-  // Mermaid adds error SVGs with id starting with 'd' or 'mermaid-' to the body
-  const errorSvgs = document.querySelectorAll('svg[id^="mermaid-"]');
-  errorSvgs.forEach((svg) => {
-    // Only remove if it's directly in body (error artifacts)
-    if (svg.parentElement === document.body) {
-      svg.remove();
-    }
-  });
-  // Also clean up any container divs mermaid creates
-  const containers = document.querySelectorAll('div[id^="dmermaid-"], div[id^="d"]');
-  containers.forEach((div) => {
-    if (div.parentElement === document.body && div.querySelector('svg')) {
-      div.remove();
-    }
-  });
+// Remove the temporary nodes mermaid.render(id, …) appends to <body> for ONE render.
+// This must only touch this render's own ids: mermaid serializes renders through a
+// queue, so the next diagram's temp `div#d<id>` is already in <body> (with an <svg>)
+// by the time a previous render's cleanup runs. A broad `div[id^="d"]` sweep deleted
+// it, making the next render throw "Cannot read properties of null (reading 'firstChild')".
+const removeRenderArtifacts = (id: string) => {
+  for (const nodeId of [id, `d${id}`, `i${id}`]) {
+    const node = document.getElementById(nodeId);
+    // Only remove if it's an orphan directly under <body> (never our rendered output).
+    if (node && node.parentElement === document.body) node.remove();
+  }
 };
 
 interface MermaidBlockProps {
@@ -62,6 +56,10 @@ type RenderState =
 // Mermaid theme configuration based on app theme
 const getMermaidConfig = (isDark: boolean): Record<string, unknown> => ({
   startOnLoad: false,
+  // Let mermaid remove its own temp elements on a failed render instead of leaving an
+  // error SVG in <body> (which we previously had to sweep up globally — see
+  // removeRenderArtifacts).
+  suppressErrorRendering: true,
   theme: isDark ? 'dark' : 'default',
   themeVariables: isDark
     ? {
@@ -171,8 +169,20 @@ function ZoomControls() {
 // Debounce delay before attempting to render
 const RENDER_DEBOUNCE_MS = 600;
 
-// Global cache for rendered mermaid diagrams to persist across remounts
+// Global cache for rendered mermaid diagrams to persist across remounts.
+// Bounded (insertion-order LRU): every distinct diagram × theme used to stay in memory as a full
+// SVG string for the life of the window.
+const MERMAID_CACHE_MAX = 40;
 const mermaidCache = new Map<string, string>();
+function cacheMermaidSvg(key: string, svg: string): void {
+  mermaidCache.delete(key);
+  mermaidCache.set(key, svg);
+  while (mermaidCache.size > MERMAID_CACHE_MAX) {
+    const oldest = mermaidCache.keys().next().value;
+    if (oldest === undefined) break;
+    mermaidCache.delete(oldest);
+  }
+}
 
 // Track which mermaid blocks have finished streaming (by first N chars of code as ID)
 const finishedStreamingBlocks = new Set<string>();
@@ -189,7 +199,13 @@ const StreamingPlaceholder = memo(function StreamingPlaceholder() {
 });
 
 // Main mermaid block - handles actual rendering when not streaming
-const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: string }) {
+const MermaidBlockInner = memo(function MermaidBlockInner({
+  code,
+  isStreaming = false
+}: {
+  code: string;
+  isStreaming?: boolean;
+}) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
   const [renderState, setRenderState] = useState<RenderState>(() => {
@@ -208,6 +224,11 @@ const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: stri
   // Track the last successfully rendered code to avoid re-rendering same content
   const lastRenderedCodeRef = useRef<string>('');
   const lastRenderedThemeRef = useRef<boolean | null>(null);
+  // Read inside async render callbacks without making them re-create on every stream flip.
+  const isStreamingRef = useRef(isStreaming);
+  isStreamingRef.current = isStreaming;
+  // Ids of mermaid renders started by this instance (for unmount cleanup).
+  const renderIdsRef = useRef<Set<string>>(new Set());
 
   const doRender = useCallback(async () => {
     // Increment render ID to handle race conditions
@@ -228,29 +249,30 @@ const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: stri
 
       // Generate unique ID for this render
       const id = `mermaid-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      renderIdsRef.current.add(id);
 
-      const { svg } = await mermaid.render(id, code);
+      let svg: string;
+      try {
+        ({ svg } = await mermaid.render(id, code));
+      } finally {
+        removeRenderArtifacts(id);
+        renderIdsRef.current.delete(id);
+      }
 
       // Check again if this render is still current
       if (currentRenderId !== renderIdRef.current) return;
 
       // Cache the result for future remounts
       const cacheKey = `${code}-${isDark ? 'dark' : 'light'}`;
-      mermaidCache.set(cacheKey, svg);
+      cacheMermaidSvg(cacheKey, svg);
 
       setRenderState({ status: 'success', svg });
       lastRenderedCodeRef.current = code;
       lastRenderedThemeRef.current = isDark;
-
-      // Clean up any error artifacts mermaid left in DOM
-      cleanupMermaidErrors();
     } catch (error) {
       if (currentRenderId !== renderIdRef.current) return;
 
       const message = error instanceof Error ? error.message : 'Failed to render diagram';
-
-      // Clean up error SVGs that mermaid adds to DOM
-      cleanupMermaidErrors();
 
       // Check if this is a parse/syntax error (incomplete diagram)
       const isParseError =
@@ -261,8 +283,11 @@ const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: stri
         message.toLowerCase().includes('no diagram type detected') ||
         message.toLowerCase().includes('lexical error');
 
-      if (isParseError && !lastRenderedCodeRef.current) {
-        // Show "Creating diagram..." only if we haven't successfully rendered before
+      if (isParseError && isStreamingRef.current && !lastRenderedCodeRef.current) {
+        // While the model is still streaming the block, a parse error just means the
+        // diagram is incomplete — keep showing "Creating diagram...". Once the content is
+        // final, a parse error is a real error and must be surfaced (with the raw code),
+        // not hidden behind an endless spinner.
         setRenderState({ status: 'parsing' });
       } else {
         setRenderState({ status: 'error', message });
@@ -277,34 +302,10 @@ const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: stri
       return;
     }
 
-    // Check for obviously incomplete syntax
-    const hasUnclosedBrackets = (str: string) => {
-      const opens = (str.match(/\[/g) || []).length;
-      const closes = (str.match(/\]/g) || []).length;
-      return opens > closes;
-    };
-    const hasUnclosedBraces = (str: string) => {
-      const opens = (str.match(/\{/g) || []).length;
-      const closes = (str.match(/\}/g) || []).length;
-      return opens > closes;
-    };
-    const hasUnclosedParens = (str: string) => {
-      const opens = (str.match(/\(/g) || []).length;
-      const closes = (str.match(/\)/g) || []).length;
-      return opens > closes;
-    };
-    const hasUnclosedQuotes = (str: string) => {
-      const quotes = (str.match(/"/g) || []).length;
-      return quotes % 2 !== 0;
-    };
-
-    const looksIncomplete =
-      hasUnclosedBrackets(code) || hasUnclosedBraces(code) || hasUnclosedParens(code) || hasUnclosedQuotes(code);
-
-    if (looksIncomplete) {
-      setRenderState({ status: 'parsing' });
-      return;
-    }
+    // NOTE: no bracket/brace balance pre-check here. It rejected valid diagrams (e.g.
+    // erDiagram cardinalities like `||--o{` have an unmatched `{`) and left them on the
+    // spinner forever. Streaming gating lives in MermaidBlock (looksComplete), and mermaid
+    // itself reports real syntax errors.
 
     // Debounce: wait for code to stabilize before rendering
     // This prevents rapid-fire render attempts during streaming
@@ -345,7 +346,8 @@ const MermaidBlockInner = memo(function MermaidBlockInner({ code }: { code: stri
       if (debounceTimeoutRef.current) {
         clearTimeout(debounceTimeoutRef.current);
       }
-      cleanupMermaidErrors();
+      for (const id of renderIdsRef.current) removeRenderArtifacts(id);
+      renderIdsRef.current.clear();
     };
   }, []);
 
@@ -577,7 +579,7 @@ export function MermaidBlock({ code, isStreaming = false }: MermaidBlockProps) {
   }
 
   // Otherwise try to render the diagram
-  return <MermaidBlockInner code={code} />;
+  return <MermaidBlockInner code={code} isStreaming={isStreaming} />;
 }
 
 MermaidBlock.displayName = 'MermaidBlock';

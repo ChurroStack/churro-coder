@@ -36,7 +36,9 @@ function shouldSkipTextNode(node: Text): boolean {
   const parent = node.parentElement;
   if (!parent) return true;
   const tagName = parent.tagName;
-  return tagName === 'SCRIPT' || tagName === 'STYLE' || tagName === 'INPUT' || tagName === 'TEXTAREA';
+  if (tagName === 'SCRIPT' || tagName === 'STYLE' || tagName === 'INPUT' || tagName === 'TEXTAREA') return true;
+  // Never inject <mark> into inline SVG (e.g. rendered mermaid diagrams): it breaks the drawing.
+  return parent.closest('svg') !== null;
 }
 
 function collectMatchingTextNodes(container: HTMLElement, lowerSearch: string): Text[] {

@@ -690,27 +690,42 @@ export function createWindow(options?: { chatId?: string; subChatId?: string; pr
     window.show();
   });
 
+  // The window-state events below also fire while the window is being closed / the renderer is
+  // reloading or being killed (a `blur` on teardown is the common one). `webContents.send` then
+  // throws "Render frame was disposed before WebFrameMain could be accessed" (reported to Sentry).
+  // The renderer is gone, so there is nobody to notify — drop the send instead of throwing.
+  const sendToRenderer = (channel: string, ...args: unknown[]) => {
+    if (window.isDestroyed() || window.webContents.isDestroyed()) return;
+    try {
+      window.webContents.send(channel, ...args);
+    } catch (err) {
+      console.warn(
+        `[Main] window=${window.id} send(${channel}) skipped: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  };
+
   // Emit fullscreen change events and manage traffic lights
   window.on('enter-full-screen', () => {
     // Always show native traffic lights in fullscreen
     if (process.platform === 'darwin') {
       window.setWindowButtonVisibility(true);
     }
-    window.webContents.send('window:fullscreen-change', true);
+    sendToRenderer('window:fullscreen-change', true);
   });
   window.on('leave-full-screen', () => {
     // Don't force traffic lights visible here - the renderer will
     // restore the correct visibility based on sidebar state when
     // it receives the fullscreen-change event
-    window.webContents.send('window:fullscreen-change', false);
+    sendToRenderer('window:fullscreen-change', false);
   });
 
   // Emit focus change events
   window.on('focus', () => {
-    window.webContents.send('window:focus-change', true);
+    sendToRenderer('window:focus-change', true);
   });
   window.on('blur', () => {
-    window.webContents.send('window:focus-change', false);
+    sendToRenderer('window:focus-change', false);
   });
 
   // Disable Cmd+R / Ctrl+R to prevent accidental page refresh
