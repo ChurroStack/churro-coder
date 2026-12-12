@@ -43,9 +43,11 @@ jobs:
       # pnpm version is read from the root package.json `packageManager` field.
       - uses: pnpm/action-setup@v4
 
+      # Node 24: desktop's better-sqlite3 13 declares engines.node >=22 and
+      # segfaults the vitest run under Node 20 (reproduced locally, exit 139).
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - uses: oven-sh/setup-bun@v2

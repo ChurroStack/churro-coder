@@ -80,9 +80,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
+      # Node 24: desktop's better-sqlite3 13 requires >=22 (see ci.yml).
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       # NOTE: unlike ci.yml, we deliberately do NOT set SKIP_ELECTRON_REBUILD here —
       # release artifacts must contain real native builds (better-sqlite3 / node-pty)
