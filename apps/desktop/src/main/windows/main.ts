@@ -8,7 +8,8 @@ import {
   clipboard,
   session,
   nativeImage,
-  dialog
+  dialog,
+  screen
 } from 'electron';
 import { join } from 'path';
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'fs';
@@ -31,6 +32,7 @@ import {
   type OpenExternalFailureReason
 } from '../lib/open-external';
 import { windowManager } from './window-manager';
+import { createWindowDragController } from './window-drag-controller';
 
 // Flag to bypass close confirmation when app.quit() has already been confirmed
 let isQuitting = false;
@@ -656,6 +658,29 @@ export function createWindow(options?: { chatId?: string; subChatId?: string; pr
     };
     window.on('move', restoreIfGuarded);
     window.on('moved', restoreIfGuarded);
+
+    // JS-driven window drag: fallback for macOS 27.x where the native
+    // `-webkit-app-region: drag` path intermittently stops working. The renderer
+    // (lib/js-window-drag.ts) decides when a drag starts/ends and pings while it
+    // runs; this only moves the window by the cursor delta. Inactive unless the
+    // renderer opts in, so older macOS keeps the native drag.
+    const windowId = window.id;
+    const dragController = createWindowDragController({
+      getCursor: () => screen.getCursorScreenPoint(),
+      getPosition: () => {
+        const [x, y] = window.getPosition();
+        return { x, y };
+      },
+      setPosition: (x, y) => {
+        if (!window.isDestroyed()) window.setPosition(x, y, false);
+      },
+      log: (msg) => console.log(`${msg} window=${windowId}`)
+    });
+    window.webContents.ipc.on('window:drag-start', () => dragController.start());
+    window.webContents.ipc.on('window:drag-ping', () => dragController.touch());
+    window.webContents.ipc.on('window:drag-end', () => dragController.end());
+    window.on('closed', () => dragController.end('window-closed'));
+    window.on('blur', () => dragController.end('blur'));
   }
 
   // Register window with manager and get stable ID for localStorage namespacing

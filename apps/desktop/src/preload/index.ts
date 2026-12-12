@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { release as osRelease } from 'os';
 import { hookupIpc as hookupSentryIpc } from '@sentry/electron/preload-namespaced';
 import { exposeElectronTRPC } from 'trpc-electron/main';
 import type { OpenExternalFailurePayload } from '../shared/open-external-types';
@@ -37,6 +38,8 @@ if (process.env.FORCE_ANALYTICS === 'true') {
 contextBridge.exposeInMainWorld('desktopApi', {
   // Platform info
   platform: process.platform,
+  // Darwin kernel major (27 = macOS 27). Used to gate the JS window-drag fallback.
+  osMajor: Number.parseInt(osRelease(), 10) || 0,
   arch: process.arch,
   getVersion: () => ipcRenderer.invoke('app:version'),
   isPackaged: () => ipcRenderer.invoke('app:isPackaged'),
@@ -101,6 +104,10 @@ contextBridge.exposeInMainWorld('desktopApi', {
   // suppress the native double-click "zoom" that would otherwise resize/move the
   // window. Fire-and-forget; main only acts on darwin.
   notifyTitleBarPress: () => ipcRenderer.send('window:titlebar-press'),
+  // macOS JS window-drag fallback (see renderer/lib/js-window-drag.ts). Fire-and-forget.
+  windowDragStart: () => ipcRenderer.send('window:drag-start'),
+  windowDragPing: () => ipcRenderer.send('window:drag-ping'),
+  windowDragEnd: () => ipcRenderer.send('window:drag-end'),
 
   // Windows-specific: Frame preference (native vs frameless)
   setWindowFramePreference: (useNativeFrame: boolean) =>
@@ -319,6 +326,7 @@ export interface VSCodeThemeData {
 
 export interface DesktopApi {
   platform: NodeJS.Platform;
+  osMajor: number;
   arch: string;
   getVersion: () => Promise<string>;
   isPackaged: () => Promise<boolean>;
@@ -345,6 +353,9 @@ export interface DesktopApi {
   setTrafficLightVisibility: (visible: boolean) => Promise<void>;
   resetTrafficLightPosition: () => Promise<void>;
   notifyTitleBarPress: () => void;
+  windowDragStart: () => void;
+  windowDragPing: () => void;
+  windowDragEnd: () => void;
   // Windows-specific frame preference
   setWindowFramePreference: (useNativeFrame: boolean) => Promise<boolean>;
   getWindowFrameState: () => Promise<boolean>;
