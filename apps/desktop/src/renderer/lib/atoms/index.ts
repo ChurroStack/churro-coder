@@ -301,13 +301,13 @@ export const useNativeFrameAtom = atomWithStorage<boolean>(
 );
 
 // Preferences - Terminal GPU (WebGL) acceleration
-// When true, terminals use the WebGL renderer (hardened with atlas-clear on
-// resize/DPR/context-loss). Default false → Canvas renderer, which repaints
-// per-cell and is immune to the WebGL texture-atlas phantom-glyph class. Toggle
-// remounts open terminals; scrollback is preserved via the serialize/detach path.
+// When true (default), terminals use the WebGL renderer (hardened with atlas-clear
+// on resize/DPR/context-loss, falling back to xterm's DOM renderer). xterm 6 removed
+// the Canvas renderer, so turning this off selects the DOM renderer. Toggle remounts
+// open terminals; scrollback is preserved via the serialize/detach path.
 export const terminalWebglEnabledAtom = atomWithStorage<boolean>(
   'preferences:terminal-webgl-enabled',
-  false,
+  true,
   undefined,
   { getOnInit: true }
 );

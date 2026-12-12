@@ -1,6 +1,5 @@
 import { Terminal as XTerm } from '@xterm/xterm';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { CanvasAddon } from '@xterm/addon-canvas';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { ITheme } from '@xterm/xterm';
@@ -34,7 +33,7 @@ export function getDefaultTerminalBg(isDark = true): string {
   return theme?.background ?? (isDark ? '#121212' : '#fafafa');
 }
 
-export type TerminalRendererKind = 'webgl' | 'canvas' | 'dom';
+export type TerminalRendererKind = 'webgl' | 'dom';
 
 export interface TerminalRenderer {
   /** Dispose the active renderer addon (no-op for the built-in DOM renderer). */
@@ -43,7 +42,7 @@ export interface TerminalRenderer {
    * Force a clean full repaint. For WebGL this also clears the glyph texture
    * atlas — the cache that, on partial in-place TUI redraws/resizes, leaves
    * stale glyphs at wrong positions (the "phantom characters" bug). Cheap for
-   * Canvas/DOM (just a viewport refresh). Wired into the sizer's post-resize
+   * DOM (just a viewport refresh). Wired into the sizer's post-resize
    * commit and the renderer-swap path so drift self-heals.
    */
   refresh: () => void;
@@ -52,58 +51,46 @@ export interface TerminalRenderer {
 /**
  * Load the cell renderer for an xterm instance.
  *
- * Default (webglEnabled=false): Canvas renderer, falling back to xterm's
- * built-in DOM renderer if Canvas construction fails. Canvas repaints per cell
- * every frame and is immune to the WebGL texture-atlas phantom-glyph class, so
- * it is the safe default for redraw-heavy TUIs.
- *
- * Opt-in (webglEnabled=true): WebGL renderer with two safety nets — an
- * `onContextLoss` handler that swaps to Canvas (a GPU process restart / context
- * eviction would otherwise leave the pane blank), and a construct-time
- * try/catch that falls back to Canvas, then DOM. Even when WebGL is active the
- * returned `refresh()` clears the texture atlas to defend against atlas
- * corruption on resize/DPR change.
+ * xterm 6 removed the Canvas renderer, so the choice is WebGL or xterm's
+ * built-in DOM renderer. WebGL is the default (webglEnabled=true); the user
+ * setting can force the DOM renderer. Safety nets: a construct-time try/catch
+ * and an `onContextLoss` handler both fall back to the DOM renderer (a GPU
+ * process restart / context eviction would otherwise leave the pane blank).
+ * Fallbacks are logged at warn level (not behind `terminalDebug`) so a silent
+ * downgrade to the slower DOM renderer is visible in the logs. Even when WebGL
+ * is active the returned `refresh()` clears the texture atlas to defend against
+ * atlas corruption on resize/DPR change.
  */
 function loadRenderer(xterm: XTerm, webglEnabled: boolean): TerminalRenderer {
-  let renderer: WebglAddon | CanvasAddon | null = null;
+  let renderer: WebglAddon | null = null;
   let kind: TerminalRendererKind = 'dom';
-
-  const loadCanvas = (): boolean => {
-    try {
-      const canvas = new CanvasAddon();
-      xterm.loadAddon(canvas);
-      renderer = canvas;
-      kind = 'canvas';
-      return true;
-    } catch (err) {
-      terminalDebug('[Terminal:renderer] canvas failed, using DOM:', err);
-      renderer = null;
-      kind = 'dom';
-      return false;
-    }
-  };
 
   if (webglEnabled) {
     try {
       const webglAddon = new WebglAddon();
       webglAddon.onContextLoss(() => {
-        terminalDebug('[Terminal:renderer] webgl context lost → canvas');
+        console.warn('[Terminal:renderer] webgl context lost → falling back to DOM renderer');
         try {
           webglAddon.dispose();
         } catch {
           // ignore
         }
-        loadCanvas();
+        if (renderer === webglAddon) {
+          renderer = null;
+          kind = 'dom';
+        }
       });
       xterm.loadAddon(webglAddon);
       renderer = webglAddon;
       kind = 'webgl';
     } catch (err) {
-      terminalDebug('[Terminal:renderer] webgl failed → canvas:', err);
-      loadCanvas();
+      console.warn(
+        '[Terminal:renderer] webgl unavailable → falling back to DOM renderer:',
+        err instanceof Error ? err.message : err
+      );
+      renderer = null;
+      kind = 'dom';
     }
-  } else {
-    loadCanvas();
   }
 
   terminalDebug('[Terminal:renderer] active renderer =', kind);
@@ -119,10 +106,9 @@ function loadRenderer(xterm: XTerm, webglEnabled: boolean): TerminalRenderer {
     refresh: () => {
       try {
         // Clear the WebGL glyph atlas before repainting so stale cached glyphs
-        // cannot survive a resize/DPR change. clearTextureAtlas exists on the
-        // WebGL addon (0.19.0); guard for the Canvas/DOM case.
+        // cannot survive a resize/DPR change. Guard for the DOM-renderer case.
         if (kind === 'webgl') {
-          (renderer as WebglAddon | null)?.clearTextureAtlas?.();
+          renderer?.clearTextureAtlas?.();
         }
         xterm.refresh(0, Math.max(0, xterm.rows - 1));
       } catch {
@@ -136,7 +122,7 @@ export interface CreateTerminalOptions {
   cwd?: string;
   initialTheme?: ITheme | null;
   isDark?: boolean;
-  /** Use the WebGL renderer instead of Canvas (user setting; default false). */
+  /** Use the WebGL renderer (default true); false forces xterm's DOM renderer (user setting). */
   webglEnabled?: boolean;
   onFileLinkClick?: (path: string, line?: number, column?: number) => void;
   onUrlClick?: (url: string) => void;
@@ -160,7 +146,7 @@ export function createTerminalInstance(
   container: HTMLDivElement,
   options: CreateTerminalOptions = {}
 ): TerminalInstance {
-  const { initialTheme, isDark = true, webglEnabled = false, onFileLinkClick, onUrlClick } = options;
+  const { initialTheme, isDark = true, webglEnabled = true, onFileLinkClick, onUrlClick } = options;
 
   // Use provided theme, or get theme based on isDark
   const theme = initialTheme ?? getTerminalTheme(isDark);
@@ -174,7 +160,7 @@ export function createTerminalInstance(
   const serializeAddon = new SerializeAddon();
   xterm.loadAddon(serializeAddon);
 
-  // 3. Load the cell renderer (Canvas by default; WebGL only when opted in).
+  // 3. Load the cell renderer (WebGL by default, DOM fallback).
   const renderer = loadRenderer(xterm, webglEnabled);
 
   // 4. Set up URL link provider using official WebLinksAddon

@@ -531,8 +531,8 @@ export function AgentsAppearanceTab() {
           <div className="flex flex-col space-y-1">
             <span className="text-sm font-medium text-foreground">Terminal GPU acceleration (WebGL)</span>
             <span className="text-xs text-muted-foreground">
-              Faster on large scrollback. Turn off if you see flickering, blank panes, or phantom characters. Off uses
-              the Canvas renderer (default). Changing this reloads open terminals.
+              Faster rendering and smoother output (on by default). Turn off if you see flickering, blank panes, or
+              phantom characters; off uses the slower DOM renderer. Changing this reloads open terminals.
             </span>
           </div>
           <Switch checked={terminalWebglEnabled} onCheckedChange={setTerminalWebglEnabled} />

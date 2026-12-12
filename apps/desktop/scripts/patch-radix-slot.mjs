@@ -82,7 +82,9 @@ let skipped = 0
 for (const filePath of files) {
   let content = readFileSync(filePath, "utf8")
 
-  if (content.includes("composedRef = React.useCallback")) {
+  // Already patched by us, or upstream already composes refs stably (react-slot >= 1.3 uses
+  // useComposedRefs) — nothing to do for either.
+  if (content.includes("composedRef = React.useCallback") || /useComposedRefs\)?\(forwardedRef/.test(content)) {
     alreadyPatched++
     continue
   }

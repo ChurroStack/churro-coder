@@ -279,7 +279,7 @@ export function createTerminalSizer(
 
   // onRender fires when xterm's render service has active cell dimensions.
   // Pre-commit: signals that an earlier invalid measurement can now succeed.
-  // Post-commit: catches WebGL → Canvas renderer swaps, which reset cell
+  // Post-commit: catches WebGL → DOM renderer swaps, which reset cell
   // dimensions to 0 with no ResizeObserver signal. Debounced post-commit so
   // active output doesn't cause per-frame layout reads.
   renderDisposable = xterm.onRender(() => {

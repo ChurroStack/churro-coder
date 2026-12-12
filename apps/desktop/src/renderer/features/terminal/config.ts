@@ -144,7 +144,6 @@ export const TERMINAL_OPTIONS: ITerminalOptions = {
   macOptionIsMeta: true,
   cursorStyle: 'block',
   cursorInactiveStyle: 'outline',
-  fastScrollModifier: 'alt',
   fastScrollSensitivity: 5,
   // Better letter spacing for code readability
   letterSpacing: 0
