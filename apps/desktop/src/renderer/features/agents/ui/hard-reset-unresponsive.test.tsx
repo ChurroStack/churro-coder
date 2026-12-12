@@ -75,7 +75,8 @@ vi.mock('@/lib/trpc', () => {
         clearScrollback: {
           useMutation: vi.fn(() => ({ mutate: vi.fn(), mutateAsync: mockClearScrollbackMutateAsync, isPending: false }))
         },
-        stream: { useSubscription: vi.fn() }
+        stream: { useSubscription: vi.fn() },
+        lifecycle: { useSubscription: vi.fn() }
       },
       // CliSplitBody now mounts in every bootstrap state (the conversation pane
       // stays visible while the terminal slot swaps), so its getStatus query runs

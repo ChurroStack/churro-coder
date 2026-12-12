@@ -34,6 +34,32 @@ import { useFindScope } from '../find/use-find-scope';
 import type { TerminalProps, TerminalStreamEvent } from './types';
 import '@xterm/xterm/css/xterm.css';
 
+/**
+ * Hot input path. Keystrokes and resizes call the tRPC client directly instead of
+ * `trpc.terminal.write.useMutation()`: a mutation hook subscribes the whole Terminal component to
+ * the mutation's state, so every keystroke cost ~2 React re-renders (pending → success) and left a
+ * cached Mutation for gcTime. Fire-and-forget; failures are logged, never thrown into xterm.
+ *
+ * IMPORTANT: this MUST be the React provider's client (`trpc.useUtils().client`), never the
+ * standalone `trpcClient` from lib/trpc.ts. Each tRPC client numbers its operations from its own
+ * counter, but the Electron IPC link multiplexes every client over one channel keyed by that id —
+ * so a second client's `write` (returns void) collided with a live subscription's id and was
+ * delivered to its `onData` as `undefined` ("Cannot destructure property … of undefined").
+ */
+type TerminalClient = ReturnType<typeof trpc.useUtils>['client'];
+
+function sendTerminalWrite(client: TerminalClient, input: { paneId: string; data: string }): void {
+  client.terminal.write.mutate(input).catch((err: unknown) => {
+    console.warn('[Terminal] write failed:', err instanceof Error ? err.message : err);
+  });
+}
+
+function sendTerminalResize(client: TerminalClient, input: { paneId: string; cols: number; rows: number }): void {
+  client.terminal.resize.mutate(input).catch((err: unknown) => {
+    console.warn('[Terminal] resize failed:', err instanceof Error ? err.message : err);
+  });
+}
+
 export function Terminal({
   paneId,
   cwd,
@@ -68,7 +94,7 @@ export function Terminal({
   // VS Code theme data (if a full theme is selected)
   const fullThemeData = useAtomValue(fullThemeDataAtom);
 
-  // Renderer choice (user setting). Default false → Canvas. Included in the
+  // Renderer choice (user setting). Default true → WebGL (false → DOM renderer). Included in the
   // mount effect deps so flipping it cleanly re-inits the terminal; scrollback
   // survives via the serialize/detach path.
   const webglEnabled = useAtomValue(terminalWebglEnabledAtom);
@@ -86,22 +112,17 @@ export function Terminal({
   const onExitedKeyPressRef = useRef(onExitedKeyPress);
   onExitedKeyPressRef.current = onExitedKeyPress;
 
-  // Mutations
+  // Mutations (write/resize are intentionally NOT hooks — see sendTerminalWrite)
+  const trpcClientRef = useRef<TerminalClient>(trpc.useUtils().client);
   const createOrAttachMutation = trpc.terminal.createOrAttach.useMutation();
-  const writeMutation = trpc.terminal.write.useMutation();
-  const resizeMutation = trpc.terminal.resize.useMutation();
   const detachMutation = trpc.terminal.detach.useMutation();
   const clearScrollbackMutation = trpc.terminal.clearScrollback.useMutation();
 
   // Refs for mutations to avoid effect re-runs
   const createOrAttachRef = useRef(createOrAttachMutation.mutate);
-  const writeRef = useRef(writeMutation.mutate);
-  const resizeRef = useRef(resizeMutation.mutate);
   const detachRef = useRef(detachMutation.mutate);
   const clearScrollbackRef = useRef(clearScrollbackMutation.mutate);
   createOrAttachRef.current = createOrAttachMutation.mutate;
-  writeRef.current = writeMutation.mutate;
-  resizeRef.current = resizeMutation.mutate;
   detachRef.current = detachMutation.mutate;
   clearScrollbackRef.current = clearScrollbackMutation.mutate;
 
@@ -194,7 +215,7 @@ export function Terminal({
       xterm,
       container,
       ({ cols, rows }) => {
-        resizeRef.current({ paneId, cols, rows });
+        sendTerminalResize(trpcClientRef.current, { paneId, cols, rows });
       },
       {
         clearScrollbackOnColChange,
@@ -257,7 +278,7 @@ export function Terminal({
         restartTerminal();
         return;
       }
-      writeRef.current({ paneId, data });
+      sendTerminalWrite(trpcClientRef.current, { paneId, data });
     };
 
     // Key handler for command buffer (tab title)
@@ -313,7 +334,7 @@ export function Terminal({
 
     const handleWrite = (data: string) => {
       if (!isExitedRef.current) {
-        writeRef.current({ paneId, data });
+        sendTerminalWrite(trpcClientRef.current, { paneId, data });
       }
     };
 
@@ -446,7 +467,7 @@ export function Terminal({
       const text = shellEscapePaths(paths);
 
       if (!isExitedRef.current) {
-        writeRef.current({ paneId, data: text });
+        sendTerminalWrite(trpcClientRef.current, { paneId, data: text });
       }
     },
     [paneId]

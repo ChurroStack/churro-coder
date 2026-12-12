@@ -1,8 +1,9 @@
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { UsageEntry } from './types';
 import { walkJsonlFiles } from './jsonl-walk';
+import { forEachJsonlLine, JSONL_SCAN_CONCURRENCY, mapLimit } from './jsonl-stream';
 
 // Codex rollout transcripts are named `rollout-*.jsonl`.
 const acceptCodex = (name: string) => name.startsWith('rollout-') && name.endsWith('.jsonl');
@@ -55,21 +56,15 @@ function parseLine(line: string): CodexRecord | null {
  * bucket. The cached portion goes into `cacheReadTokens`.
  */
 async function readSession(file: string, sinceMs: number | null): Promise<UsageEntry[]> {
-  let raw: string;
-  try {
-    raw = await readFile(file, 'utf8');
-  } catch {
-    return [];
-  }
   let currentModel: string | null = null;
   let sessionId: string | null = null;
   let cwd: string | null = null;
   const out: UsageEntry[] = [];
   let tokenEventIndex = 0;
 
-  for (const line of raw.split('\n')) {
+  const ok = await forEachJsonlLine(file, (line) => {
     const rec = parseLine(line);
-    if (!rec) continue;
+    if (!rec) return;
 
     if (rec.type === 'session_meta' && rec.payload?.id && !sessionId) {
       sessionId = rec.payload.id;
@@ -79,26 +74,26 @@ async function readSession(file: string, sinceMs: number | null): Promise<UsageE
     }
     if (rec.type === 'turn_context' && rec.payload?.model) {
       currentModel = rec.payload.model;
-      continue;
+      return;
     }
     if (rec.type === 'session_meta' && rec.payload?.model && !currentModel) {
       currentModel = rec.payload.model;
-      continue;
+      return;
     }
 
-    if (rec.type !== 'event_msg' || rec.payload?.type !== 'token_count') continue;
+    if (rec.type !== 'event_msg' || rec.payload?.type !== 'token_count') return;
     const usage = rec.payload?.info?.last_token_usage;
-    if (!usage) continue;
+    if (!usage) return;
 
     const ts = rec.timestamp ? Date.parse(rec.timestamp) : NaN;
-    if (!Number.isFinite(ts)) continue;
-    if (sinceMs !== null && ts < sinceMs) continue;
+    if (!Number.isFinite(ts)) return;
+    if (sinceMs !== null && ts < sinceMs) return;
 
     const inputWithCached = usage.input_tokens ?? 0;
     const cached = usage.cached_input_tokens ?? 0;
     const inputUncached = Math.max(0, inputWithCached - cached);
     const output = usage.output_tokens ?? 0;
-    if (inputUncached === 0 && output === 0 && cached === 0) continue;
+    if (inputUncached === 0 && output === 0 && cached === 0) return;
 
     out.push({
       ts,
@@ -114,8 +109,8 @@ async function readSession(file: string, sinceMs: number | null): Promise<UsageE
       cwd
     });
     tokenEventIndex += 1;
-  }
-  return out;
+  });
+  return ok ? out : [];
 }
 
 /** List the Codex rollout JSONL paths without parsing them (cheap fingerprint). */
@@ -135,18 +130,17 @@ export async function readCodexUsage(sinceMs: number | null = null, prelistedFil
     await walkJsonlFiles(codexSessionsRoot(), files, acceptCodex);
   }
 
-  const results = await Promise.all(
-    files.map(async (file) => {
-      if (sinceMs !== null) {
-        try {
-          const st = await stat(file);
-          if (st.mtimeMs < sinceMs) return [];
-        } catch {
-          return [];
-        }
+  // Bounded concurrency + streaming (see jsonl-stream.ts).
+  const results = await mapLimit(files, JSONL_SCAN_CONCURRENCY, async (file) => {
+    if (sinceMs !== null) {
+      try {
+        const st = await stat(file);
+        if (st.mtimeMs < sinceMs) return [];
+      } catch {
+        return [];
       }
-      return readSession(file, sinceMs);
-    })
-  );
+    }
+    return readSession(file, sinceMs);
+  });
   return results.flat();
 }

@@ -31,6 +31,7 @@ import { AgentUserMessageBubble } from './agent-user-message-bubble';
 import { syncMessagesWithStatusAtom } from '../stores/message-store';
 import { stripClaudeCliEnvelopes } from '../../../../shared/cli-text-envelopes';
 import { isAdjacentUserDup, firstTextOfParts } from './cli-conversation-dedup';
+import { createTrailingThrottle } from '../lib/trailing-throttle';
 
 interface CliConversationPaneProps {
   subChatId: string;
@@ -64,6 +65,9 @@ const NO_FALLBACK = () => {};
  *  getLatest calls and the "earlier history hidden" banner copy never drift. */
 const LATEST_WINDOW = 200;
 
+/** Min spacing between transcript refetches triggered by ingest events (see invalidateTranscript). */
+const TRANSCRIPT_REFETCH_THROTTLE_MS = 400;
+
 export function CliConversationPane({ subChatId, chatId, sessionFileLabel }: CliConversationPaneProps) {
   const utils = trpc.useUtils();
   // Resolve relative paths against THIS pane's chat worktree (keyed by its own
@@ -83,14 +87,23 @@ export function CliConversationPane({ subChatId, chatId, sessionFileLabel }: Cli
     { staleTime: 0, refetchOnWindowFocus: false }
   );
 
-  // Live updates from the ingester.
+  // Live updates from the ingester. Every JSONL append fires an event and each
+  // invalidation refetches the 200-row window + re-parses every row, so coalesce
+  // bursts: first event runs now, the rest of a 400 ms window collapses into one
+  // trailing refetch (lone events still update with no added latency).
+  const invalidateTranscript = useMemo(
+    () =>
+      createTrailingThrottle(() => {
+        utils.messages.getLatest.invalidate({ subChatId, limit: LATEST_WINDOW });
+        utils.messages.getSessionPrompts.invalidate({ subChatId });
+      }, TRANSCRIPT_REFETCH_THROTTLE_MS),
+    [utils, subChatId]
+  );
+  useEffect(() => () => invalidateTranscript.cancel(), [invalidateTranscript]);
   trpc.cliSession.onMessages.useSubscription(
     { subChatId },
     {
-      onData: () => {
-        utils.messages.getLatest.invalidate({ subChatId, limit: LATEST_WINDOW });
-        utils.messages.getSessionPrompts.invalidate({ subChatId });
-      }
+      onData: () => invalidateTranscript.call()
     }
   );
 

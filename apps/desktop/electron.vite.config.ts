@@ -7,7 +7,6 @@ import { sentryVitePlugin } from "@sentry/vite-plugin"
 import tailwindcss from "tailwindcss"
 import autoprefixer from "autoprefixer"
 
-const isDev = process.env.NODE_ENV !== "production"
 const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf-8"))
 
 // Sentry DSNs are public identifiers — safe to embed in shipped binaries.
@@ -24,7 +23,13 @@ const sentryPlugin = sentryVitePlugin({
   sourcemaps: { filesToDeleteAfterUpload: ["**/*.map"] },
 })
 
-export default defineConfig({
+// NOTE: `isDev` must come from electron-vite's `command` ("serve" for `dev`, "build" for
+// `build`/`package`), NOT from process.env.NODE_ENV: NODE_ENV is not "production" yet when this
+// file is evaluated during `electron-vite build`, which used to leave the why-did-you-render JSX
+// runtime bundled into every packaged renderer.
+export default defineConfig(({ command }) => {
+const isDev = command === "serve"
+return {
   main: {
     plugins: [
       externalizeDepsPlugin({
@@ -108,4 +113,5 @@ export default defineConfig({
       },
     },
   },
+}
 })

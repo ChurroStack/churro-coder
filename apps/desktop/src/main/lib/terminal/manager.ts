@@ -7,12 +7,15 @@ import type { CliStateEvent, CreateSessionParams, SessionResult, TerminalOutputS
 
 /**
  * Idle-detection tuning. Each session that opts in samples activity every
- * windowMs. A window is "active" if it saw any cursor moves on the
- * @xterm/headless mirror OR any raw PTY bytes. The dual signal matters:
- * Claude/Codex sometimes emit bytes (hide cursor, write spinner glyph in
- * place, restore) that don't move the cursor, AND sometimes go quiet for
- * a second or two mid-thinking with no bytes at all. Combining both
- * signals plus hysteresis below makes the running state stable.
+ * windowMs. A window is "active" if it saw any raw PTY bytes. (A previous
+ * version also ran an @xterm/headless mirror in the main process and counted
+ * its cursor moves, but a cursor move can only be produced BY those same bytes,
+ * so the mirror added no signal — only per-chunk parser cost on the main event
+ * loop, which delays IPC (and therefore terminal echo). Claude/Codex emit bytes
+ * that don't move the cursor (hide cursor, write spinner glyph in place,
+ * restore) and sometimes go quiet for a second or two mid-thinking with no
+ * bytes at all; byte volume plus the hysteresis below keeps the running state
+ * stable.
  *
  * - windowMs: sampler tick interval.
  * - runningWindowsRequired: consecutive active windows needed to flip
@@ -178,16 +181,6 @@ export class TerminalManager extends EventEmitter {
         // TUI rewrites in place without moving the cursor (claude's spinner
         // does this — hide cursor, overwrite glyph at the same column, show).
         target.pendingBytes = (target.pendingBytes ?? 0) + data.length;
-        // Activity-meter signal #2: cursor moves on the headless mirror — fed
-        // by writing the same chunk into the parser. onCursorMove counts how
-        // many positions the TUI actually re-positioned to.
-        if (target.headlessTerminal) {
-          try {
-            target.headlessTerminal.write(data);
-          } catch (err) {
-            console.warn(`[TerminalManager] headlessTerminal.write failed for ${id}:`, err);
-          }
-        }
       },
       // Deterministic turn-start for the bootstrap's first prompt (which is
       // written via session.pty.write, bypassing manager.write).
@@ -264,7 +257,6 @@ export class TerminalManager extends EventEmitter {
     // could flip a dead pane to 'running' with nothing left to close it.
     if (!session.isAlive || !session.paneId.startsWith('cli:') || !session.idleDetection) return;
     session.recentMoves = new Array(RING_LIMIT).fill(1);
-    session.pendingMoves = 0;
     session.pendingBytes = 0;
     session.hasStartedTurn = true;
     this.transitionTo(session, 'running');
@@ -310,15 +302,8 @@ export class TerminalManager extends EventEmitter {
 
   private startActivityTracking(session: TerminalSession): void {
     session.outputState = 'idle';
-    session.pendingMoves = 0;
     session.pendingBytes = 0;
     session.recentMoves = [];
-
-    if (session.headlessTerminal) {
-      session.headlessTerminal.onCursorMove(() => {
-        session.pendingMoves = (session.pendingMoves ?? 0) + 1;
-      });
-    }
 
     session.idleSamplerInterval = setInterval(() => this.evaluateWindow(session.paneId), IDLE_TUNING.windowMs);
     session.idleSamplerInterval.unref();
@@ -328,14 +313,12 @@ export class TerminalManager extends EventEmitter {
     const session = this.sessions.get(paneId);
     if (!session?.isAlive || !session.idleDetection) return;
 
-    const moves = session.pendingMoves ?? 0;
     const bytes = session.pendingBytes ?? 0;
-    session.pendingMoves = 0;
     session.pendingBytes = 0;
 
     // Post-resize suppression: drain counters but preserve the ring and
     // current state. The SIGWINCH-driven TUI repaint produces a one-shot
-    // burst of bytes/cursor moves that we don't want to mis-classify as
+    // burst of bytes that we don't want to mis-classify as
     // running. Preserving the ring (instead of pushing 0) also avoids
     // biasing a currently-running session toward premature idle if the
     // user drag-resizes mid-stream.
@@ -343,10 +326,8 @@ export class TerminalManager extends EventEmitter {
       return;
     }
 
-    // Window is "active" if EITHER the headless parser saw a cursor move
-    // OR the PTY pushed any bytes through. Either signal alone is enough
-    // to keep the session in running.
-    const active = moves > 0 || bytes > 0 ? 1 : 0;
+    // Window is "active" if the PTY pushed any bytes through.
+    const active = bytes > 0 ? 1 : 0;
 
     const ring = session.recentMoves ?? [];
     ring.push(active);
@@ -383,14 +364,6 @@ export class TerminalManager extends EventEmitter {
     if (session.idleSamplerInterval) {
       clearInterval(session.idleSamplerInterval);
       session.idleSamplerInterval = undefined;
-    }
-    if (session.headlessTerminal) {
-      try {
-        session.headlessTerminal.dispose();
-      } catch (err) {
-        console.warn(`[TerminalManager] headlessTerminal.dispose failed for ${session.paneId}:`, err);
-      }
-      session.headlessTerminal = undefined;
     }
   }
 
@@ -527,13 +500,6 @@ export class TerminalManager extends EventEmitter {
       session.cols = cols;
       session.rows = rows;
       session.lastActive = Date.now();
-      if (session.headlessTerminal) {
-        try {
-          session.headlessTerminal.resize(cols, rows);
-        } catch (err) {
-          console.warn(`[TerminalManager] headlessTerminal.resize failed for ${paneId}:`, err);
-        }
-      }
     } catch (error) {
       console.error(`[TerminalManager] Failed to resize terminal ${paneId} (cols=${cols}, rows=${rows}):`, error);
     }

@@ -70,7 +70,7 @@ export async function writeIngestState(subChatId: string, state: IngestState): P
     ...state,
     messageUuids: state.messageUuids.slice(-MAX_UUID_HISTORY)
   };
-  await atomicWriteArtifact(file(subChatId), JSON.stringify(trimmed, null, 2));
+  await atomicWriteArtifact(file(subChatId), JSON.stringify(trimmed));
 }
 
 export interface MutateInput {

@@ -107,20 +107,17 @@ describe('TerminalManager.resize — SIGWINCH propagation', () => {
   });
 
   test('resize() is a full no-op when geometry is unchanged (avoids spurious SIGWINCH on first mount / tab activation)', () => {
-    const headlessResize = vi.fn();
     const session = makeSession({
       paneId: 'pane-noop',
       cols: 80,
       rows: 24,
-      idleDetection: {},
-      headlessTerminal: { resize: headlessResize, dispose: vi.fn() } as any
+      idleDetection: {}
     });
     (manager as any).sessions.set('pane-noop', session);
 
     manager.resize({ paneId: 'pane-noop', cols: 80, rows: 24 });
 
     expect(session.pty.resize).not.toHaveBeenCalled();
-    expect(headlessResize).not.toHaveBeenCalled();
     expect(session.suppressActivityUntil).toBeUndefined();
   });
 
@@ -152,9 +149,8 @@ describe('TerminalManager.resize — SIGWINCH propagation', () => {
 
 // ── Activity-sampler state-machine tests ─────────────────────────────────────
 // Drives evaluateWindow directly. Each tick simulates one sampling window by
-// injecting either cursor moves, PTY bytes, or both into the pending counters
-// before calling evaluateWindow. A window is "active" if either signal is
-// non-zero, "inactive" otherwise.
+// injecting PTY bytes into the pending counter before calling evaluateWindow.
+// A window is "active" if any bytes were seen, "inactive" otherwise.
 
 const RUNNING_WINDOWS = 2;
 const IDLE_WINDOWS = 4;
@@ -164,7 +160,6 @@ function makeTrackedSession(paneId: string, extra: Partial<TerminalSession> = {}
     paneId,
     idleDetection: {},
     outputState: 'idle',
-    pendingMoves: 0,
     pendingBytes: 0,
     recentMoves: [],
     // These tests exercise the steady-state OUTPUT heuristic, which only opens
@@ -176,18 +171,17 @@ function makeTrackedSession(paneId: string, extra: Partial<TerminalSession> = {}
   });
 }
 
-type TickInput = { moves?: number; bytes?: number };
+type TickInput = { bytes?: number };
 
 function tick(manager: TerminalManager, paneId: string, input: TickInput, times = 1) {
   const session = (manager as any).sessions.get(paneId) as TerminalSession;
   for (let i = 0; i < times; i++) {
-    session.pendingMoves = input.moves ?? 0;
     session.pendingBytes = input.bytes ?? 0;
     (manager as any).evaluateWindow(paneId);
   }
 }
 
-const ACTIVE: TickInput = { moves: 3 };
+const ACTIVE: TickInput = { bytes: 120 };
 const ACTIVE_BYTES_ONLY: TickInput = { bytes: 40 };
 const QUIET: TickInput = {};
 
@@ -215,7 +209,7 @@ describe('TerminalManager idle detection — state machine', () => {
     expect(session.outputState).toBe('idle');
   });
 
-  test('flips idle→running after 2 consecutive active windows (cursor moves)', () => {
+  test('flips idle→running after 2 consecutive active windows (sustained byte flow)', () => {
     const session = makeTrackedSession('p2');
     (manager as any).sessions.set('p2', session);
 
@@ -317,7 +311,7 @@ describe('TerminalManager idle detection — state machine', () => {
     expect(events).toEqual(['running']);
   });
 
-  test('byte flow alone keeps running stable even when cursor never moves', () => {
+  test('sparse byte flow keeps running stable (TUI rewriting in place, no cursor positioning)', () => {
     const session = makeTrackedSession('p7b');
     (manager as any).sessions.set('p7b', session);
 
@@ -381,7 +375,6 @@ describe('TerminalManager idle detection — state machine', () => {
     // the next running→idle countdown.
     expect(session.recentMoves).toEqual([]);
     // Counters drained so the post-suppression window starts clean.
-    expect(session.pendingMoves).toBe(0);
     expect(session.pendingBytes).toBe(0);
   });
 
@@ -460,7 +453,6 @@ describe('TerminalManager deterministic turn-start', () => {
     expect(session.hasStartedTurn).toBe(true);
     // Ring seeded fully-active → built-in running floor (IDLE_WINDOWS entries).
     expect(session.recentMoves).toEqual(new Array(IDLE_WINDOWS).fill(1));
-    expect(session.pendingMoves).toBe(0);
     expect(session.pendingBytes).toBe(0);
   });
 

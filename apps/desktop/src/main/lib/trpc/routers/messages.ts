@@ -8,6 +8,7 @@ import { spillPath, writePartIfLargeSync } from '../../db/part-spill';
 import { firstTextOfParts, isMachineInjectedUserText } from '../../../../shared/message-parts';
 import { stripClaudeCliEnvelopes, stripCodexUserEnvelopes } from '../../../../shared/cli-text-envelopes';
 import { publicProcedure, router } from '../index';
+import { timedSync } from '../../perf/slow-op';
 
 type SessionPromptRow = {
   id: string;
@@ -54,17 +55,23 @@ export const messagesRouter = router({
    */
   getLatest: publicProcedure
     .input(z.object({ subChatId: z.string(), limit: z.number().min(1).max(200).default(50) }))
-    .query(({ input }) => {
-      const db = getDatabase();
-      return db
-        .select()
-        .from(messages)
-        .where(eq(messages.subChatId, input.subChatId))
-        .orderBy(desc(messages.idx))
-        .limit(input.limit)
-        .all()
-        .reverse();
-    }),
+    .query(({ input }) =>
+      timedSync(
+        'messages.getLatest',
+        () => {
+          const db = getDatabase();
+          return db
+            .select()
+            .from(messages)
+            .where(eq(messages.subChatId, input.subChatId))
+            .orderBy(desc(messages.idx))
+            .limit(input.limit)
+            .all()
+            .reverse();
+        },
+        { sub: input.subChatId, limit: input.limit }
+      )
+    ),
 
   /**
    * Return the session's first and last *user* inputs for the Session widget +

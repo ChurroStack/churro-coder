@@ -1605,10 +1605,13 @@ export function AgentsSidebar({ onToggleSidebar, isMobileFullscreen = false, onC
     { refetchInterval: 5000, enabled: allOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
   );
 
-  // Pending plan approvals from DB - only for open sub-chats
+  // Pending plan approvals from DB - only for open sub-chats. Ids are sorted so this
+  // shares ONE react-query fetch (and one main-process DB scan per 5s) with the other
+  // consumers that pass the same set in a different order (kanban, usePendingPlanApprovals).
+  const sortedOpenSubChatIds = useMemo(() => [...allOpenSubChatIds].sort(), [allOpenSubChatIds]);
   const { data: pendingPlanApprovalsData } = trpc.chats.getPendingPlanApprovals.useQuery(
-    { openSubChatIds: allOpenSubChatIds },
-    { refetchInterval: 5000, enabled: allOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
+    { openSubChatIds: sortedOpenSubChatIds },
+    { refetchInterval: 5000, enabled: sortedOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
   );
 
   // Fetch all projects for git info
