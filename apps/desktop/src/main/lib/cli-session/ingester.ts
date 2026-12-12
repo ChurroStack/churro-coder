@@ -59,6 +59,7 @@ import {
   type MapperState
 } from './jsonl-mapper';
 import { emptyIngestState, mutateIngestState, readIngestState, type IngestState } from './ingest-state-store';
+import { timedAsync } from '../perf/slow-op';
 
 const TRACE = '[cli-ingest]';
 
@@ -230,7 +231,11 @@ export class CliSessionIngester {
     return lockFor(this.subChatId).runExclusive(() => this.ingestPendingLocked());
   }
 
-  private async ingestPendingLocked(): Promise<{ newMessageCount: number; sideEffectsApplied: number }> {
+  private ingestPendingLocked(): Promise<{ newMessageCount: number; sideEffectsApplied: number }> {
+    return timedAsync('cli-ingest-pass', () => this.ingestPendingLockedImpl(), { sub: this.subChatId });
+  }
+
+  private async ingestPendingLockedImpl(): Promise<{ newMessageCount: number; sideEffectsApplied: number }> {
     const db = getDatabase();
     const dbIdx = nextMessageIdx(db, this.subChatId);
     const state = (await readIngestState(this.subChatId)) ?? emptyIngestState(this.sessionFile, dbIdx);
@@ -332,12 +337,16 @@ export class CliSessionIngester {
     // Persist new watermark.
     await mutateIngestState(
       this.subChatId,
-      (s) => ({
-        sessionFile: this.sessionFile,
-        byteOffset: bytesConsumed,
-        messageUuids: [...s.messageUuids, ...Array.from(seen).filter((u) => !s.messageUuids.includes(u))],
-        nextIdx
-      }),
+      (s) => {
+        // Set lookup (was `includes` inside `filter`: O(n*m), up to 1000x1000 per ingest pass).
+        const known = new Set(s.messageUuids);
+        return {
+          sessionFile: this.sessionFile,
+          byteOffset: bytesConsumed,
+          messageUuids: [...s.messageUuids, ...Array.from(seen).filter((u) => !known.has(u))],
+          nextIdx
+        };
+      },
       () => ({ sessionFile: this.sessionFile, byteOffset: bytesConsumed, messageUuids: Array.from(seen), nextIdx })
     );
 

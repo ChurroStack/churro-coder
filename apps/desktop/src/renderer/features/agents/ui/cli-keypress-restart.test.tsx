@@ -74,7 +74,8 @@ vi.mock('../../../lib/trpc', () => {
           useMutation: vi.fn(() => ({ mutate: vi.fn(), mutateAsync: mockKillMutateAsync, isPending: false }))
         },
         clearScrollback: { useMutation: vi.fn(emptyMutation) },
-        stream: { useSubscription: vi.fn() }
+        stream: { useSubscription: vi.fn() },
+        lifecycle: { useSubscription: vi.fn() }
       },
       cliSession: {
         getStatus: { useQuery: vi.fn(() => ({ data: undefined, isLoading: false, isSuccess: false })) },

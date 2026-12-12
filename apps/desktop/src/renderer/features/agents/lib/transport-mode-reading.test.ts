@@ -91,7 +91,7 @@ describe('Transport mode propagation — regression guards', () => {
     });
 
     expect(claudeSubscribe).toHaveBeenCalledTimes(1);
-    const [input] = claudeSubscribe.mock.calls[0] as [{ mode: string }, unknown];
+    const [input] = claudeSubscribe.mock.calls[0] as unknown as [{ mode: string }, unknown];
     expect(input.mode).toBe('execute');
   });
 
@@ -113,7 +113,7 @@ describe('Transport mode propagation — regression guards', () => {
       messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] } as any]
     });
 
-    const [input] = claudeSubscribe.mock.calls[0] as [{ mode: string }, unknown];
+    const [input] = claudeSubscribe.mock.calls[0] as unknown as [{ mode: string }, unknown];
     expect(input.mode).toBe('plan');
   });
 
@@ -145,7 +145,7 @@ describe('Transport mode propagation — regression guards', () => {
     });
 
     expect(codexSubscribe).toHaveBeenCalledTimes(1);
-    const [input] = codexSubscribe.mock.calls[0] as [{ mode: string }, unknown];
+    const [input] = codexSubscribe.mock.calls[0] as unknown as [{ mode: string }, unknown];
     expect(input.mode).toBe('execute');
   });
 
@@ -168,7 +168,7 @@ describe('Transport mode propagation — regression guards', () => {
       messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] } as any]
     });
 
-    const [input] = codexSubscribe.mock.calls[0] as [{ mode: string }, unknown];
+    const [input] = codexSubscribe.mock.calls[0] as unknown as [{ mode: string }, unknown];
     expect(input.mode).toBe('plan');
   });
 
@@ -192,8 +192,8 @@ describe('Transport mode propagation — regression guards', () => {
       messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] } as any]
     });
 
-    const [input] = codexSubscribe.mock.calls[0] as [{ mode: string; model: string }, unknown];
-    expect(input.model).toBe('gpt-5.6-terra/high');
+    const [input] = codexSubscribe.mock.calls[0] as unknown as [{ mode: string; model: string }, unknown];
+    expect(input.model).toBe('gpt-6.2-sol/high');
   });
 });
 

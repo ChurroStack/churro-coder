@@ -5,7 +5,9 @@ import { router, publicProcedure } from '../index';
 import { observable } from '@trpc/server/observable';
 import { terminalManager } from '../../terminal/manager';
 import { resolveCliParentChatId } from '../../terminal/resolve-cli-parent';
-import type { CliStateEvent, TerminalEvent, TerminalOutputState } from '../../terminal/types';
+import type { CliStateEvent, PaneLifecycleEvent, TerminalEvent, TerminalOutputState } from '../../terminal/types';
+import { createPaneActivityThrottle } from '../../terminal/pane-activity-throttle';
+import { createPtyChunkCoalescer } from '../../terminal/pty-chunk-coalescer';
 import { TRPCError } from '@trpc/server';
 import { postSpawnLocateAndAttach } from './cli-session';
 import { snapshotCodexCandidatePaths } from '../../cli-session/locator';
@@ -235,10 +237,46 @@ export const terminalRouter = router({
 
   stream: publicProcedure.input(z.string().min(1)).subscription(({ input: paneId }) => {
     return observable<TerminalEvent>((emit) => {
+      // Chunks from the same event-loop turn are merged into one emission so a busy
+      // TUI doesn't pay one superjson + IPC round trip per PTY read (see
+      // pty-chunk-coalescer.ts — the first chunk still flushes on the next
+      // setImmediate, so single-key echo isn't delayed).
+      const coalescer = createPtyChunkCoalescer((data) => emit.next({ type: 'data', data }));
       const onData = (data: string) => {
-        emit.next({ type: 'data', data });
+        coalescer.push(data);
       };
 
+      const onExit = (exitCode: number, signal?: number) => {
+        // Flush buffered output first so nothing is reordered behind the exit event.
+        coalescer.flushNow();
+        emit.next({ type: 'exit', exitCode, signal });
+        emit.complete();
+      };
+
+      terminalManager.on(`data:${paneId}`, onData);
+      terminalManager.on(`exit:${paneId}`, onExit);
+
+      return () => {
+        coalescer.cancel();
+        terminalManager.off(`data:${paneId}`, onData);
+        terminalManager.off(`exit:${paneId}`, onExit);
+      };
+    });
+  }),
+
+  /**
+   * Payload-free companion to `stream` for consumers that only need "data is
+   * flowing" or "pane exited" (stuck/silence detection, MCP-reminder reset) and
+   * never render the output. Each extra `stream` subscriber used to cost a full
+   * superjson + IPC delivery of every PTY chunk; this emits at most one tiny
+   * `activity` event per second plus the terminal `exit`.
+   */
+  lifecycle: publicProcedure.input(z.string().min(1)).subscription(({ input: paneId }) => {
+    return observable<PaneLifecycleEvent>((emit) => {
+      const shouldEmitActivity = createPaneActivityThrottle();
+      const onData = () => {
+        if (shouldEmitActivity()) emit.next({ type: 'activity' });
+      };
       const onExit = (exitCode: number, signal?: number) => {
         emit.next({ type: 'exit', exitCode, signal });
         emit.complete();

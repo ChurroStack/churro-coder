@@ -69,7 +69,8 @@ vi.mock('../../../lib/trpc', () => {
         write: { useMutation: vi.fn(emptyMutation) },
         kill: { useMutation: vi.fn(emptyMutation) },
         clearScrollback: { useMutation: vi.fn(emptyMutation) },
-        stream: { useSubscription: vi.fn() }
+        stream: { useSubscription: vi.fn() },
+        lifecycle: { useSubscription: vi.fn() }
       },
       // CliSplitBody now mounts in every bootstrap state (the conversation pane
       // always renders), so getStatus is queried even while disconnected/loading.

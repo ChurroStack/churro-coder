@@ -23,12 +23,12 @@ export const CLI_LABELS: Record<CliTool, string> = {
 
 /**
  * Minimum versions the app is tested against. Bumped when new models require a
- * newer binary (e.g. codex 0.144.0 for GPT-5.6 family). The gate is advisory —
+ * newer binary (e.g. codex 0.159.0 for gpt-6.1-terra, per OpenAI's model docs). The gate is advisory —
  * an older CLI still runs, the UI just nudges an upgrade.
  */
 export const CLI_MIN_VERSIONS: Record<CliTool, string> = {
   claude: '2.1.156',
-  codex: '0.144.0',
+  codex: '0.159.0',
   openspec: '1.3.1'
 };
 

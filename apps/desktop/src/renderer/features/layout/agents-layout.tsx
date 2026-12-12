@@ -1,6 +1,5 @@
 import { useCallback, useContext, useEffect, useState, useMemo, useRef, createContext, type ReactNode } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { toast } from 'sonner';
 import { useTheme } from 'next-themes';
 import {
   GridviewReact,
@@ -74,6 +73,7 @@ import type { DockviewApi } from 'dockview-react';
 import { useUpdateChecker } from '../../lib/hooks/use-update-checker';
 import { useAgentSubChatStore } from '../agents/stores/sub-chat-store';
 import { QueueProcessor } from '../agents/components/queue-processor';
+import { showWorktreeSetupFailure } from './worktree-setup-failure-toast';
 
 // ============================================================================
 // Constants
@@ -390,32 +390,22 @@ export function AgentsLayout() {
 
     const unsubscribe = desktopApi.onWorktreeSetupFailed(
       (payload: { kind: 'create-failed' | 'setup-failed'; message: string; projectId: string }) => {
-        const errorMessage = payload.message.replace(/\s+/g, ' ').trim();
-        const title = payload.kind === 'create-failed' ? 'Worktree creation failed' : 'Worktree setup failed';
-
-        toast.error(title, {
-          description: errorMessage || undefined,
-          duration: 10000,
-          action: {
-            label: 'Open settings',
-            onClick: () => {
-              const projectMatch = Array.isArray(projects)
-                ? projects.find((project) => project.id === payload.projectId)
-                : undefined;
-              if (!projectMatch) return;
-              // Worktree config now lives in the workspace Project Settings
-              // panel — open the project's Local workspace, which lands on it.
-              void openLocalWorkspace({
-                id: projectMatch.id,
-                name: projectMatch.name ?? projectMatch.gitRepo ?? 'Untitled project',
-                path: projectMatch.path,
-                gitRemoteUrl: projectMatch.gitRemoteUrl ?? null,
-                gitProvider: (projectMatch.gitProvider as string | null | undefined) ?? null,
-                gitOwner: projectMatch.gitOwner ?? null,
-                gitRepo: projectMatch.gitRepo ?? null
-              });
-            }
-          }
+        showWorktreeSetupFailure(payload, () => {
+          const projectMatch = Array.isArray(projects)
+            ? projects.find((project) => project.id === payload.projectId)
+            : undefined;
+          if (!projectMatch) return;
+          // Worktree config now lives in the workspace Project Settings
+          // panel — open the project's Local workspace, which lands on it.
+          void openLocalWorkspace({
+            id: projectMatch.id,
+            name: projectMatch.name ?? projectMatch.gitRepo ?? 'Untitled project',
+            path: projectMatch.path,
+            gitRemoteUrl: projectMatch.gitRemoteUrl ?? null,
+            gitProvider: (projectMatch.gitProvider as string | null | undefined) ?? null,
+            gitOwner: projectMatch.gitOwner ?? null,
+            gitRepo: projectMatch.gitRepo ?? null
+          });
         });
       }
     );

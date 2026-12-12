@@ -63,10 +63,12 @@ export function useStuckDetection({ subChatId, harness, paneId, ptyActive = fals
   }, [isCliHarness, ptyActive, setStuck]);
 
   // Heuristic 1 + 2: watch terminal stream for CLI harnesses
-  trpc.terminal.stream.useSubscription(paneId ?? '', {
+  // Uses the payload-free `lifecycle` stream (throttled activity + exit) rather than
+  // `stream`, so a busy TUI isn't serialized and IPC'd to this hook chunk-by-chunk.
+  trpc.terminal.lifecycle.useSubscription(paneId ?? '', {
     enabled: isCliHarness && !!paneId && ptyActive,
     onData: (event) => {
-      if (event.type === 'data') {
+      if (event.type === 'activity') {
         lastDataTimeRef.current = Date.now();
         // Clear silence if data arrives
         setStuck((prev) => removeFromSet(prev, 'pty-silence'));

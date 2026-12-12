@@ -6,11 +6,14 @@
  * Matching is prefix-based so that dated variants like "claude-opus-4-6-20250929"
  * resolve to the base model entry.
  *
- * Refreshed 2026-07-26: added `claude-opus-5` / `claude-mythos-5` (Anthropic's
- * current pricing table) and `gpt-5.6-sol` / `gpt-5.6-terra` / `gpt-5.6-luna`
- * (OpenAI's July 2026 pricing, cross-checked against OpenRouter's model page and
- * an independent per-tier pricing summary — openai.com/api/pricing itself 403s
- * automated fetches). All prior rows are unchanged; nothing was removed.
+ * Refreshed 2026-12-12: added the Claude 5.5 generation (`claude-opus-5-5`,
+ * `claude-sonnet-5-5`, `claude-haiku-5-5`), `claude-fable-5-2` / `-5-1`,
+ * `claude-mythos-5-2` / `-5-1` (Anthropic's published model table; cache-write /
+ * cache-read for Haiku 5.5 are derived from the 1.25x / 0.1x convention, the
+ * table lists only input/output), corrected `claude-sonnet-5` to its current
+ * $2/$10, and added the GPT-6.x Codex family (OpenAI API pricing page,
+ * standard tier, <=272K input tokens — the higher >272K long-context rates are
+ * NOT modeled) plus corrected gpt-5.6-terra / gpt-5.6-luna. Nothing removed.
  */
 
 export type ModelRates = {
@@ -40,6 +43,31 @@ type PricingEntry = {
 const PRICING_TABLE: ReadonlyArray<readonly [string, PricingEntry]> = [
   // Claude — most specific first
   [
+    'claude-fable-5-2',
+    { displayName: 'Fable 5.2', provider: 'claude', rates: { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 } }
+  ],
+  [
+    'claude-fable-5-1',
+    {
+      displayName: 'Fable 5.1',
+      provider: 'claude',
+      rates: { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
+    }
+  ],
+  [
+    // Mythos 5.2 (verified orgs) — same rate card as Fable 5.2.
+    'claude-mythos-5-2',
+    { displayName: 'Mythos 5.2', provider: 'claude', rates: { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 } }
+  ],
+  [
+    'claude-mythos-5-1',
+    {
+      displayName: 'Mythos 5.1',
+      provider: 'claude',
+      rates: { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
+    }
+  ],
+  [
     // Fable 5 final API rates: $10/$50 per MTok in/out; 5-min cache write
     // $12.50/MTok, cache read $1/MTok (1M context window, no long-context surcharge).
     'claude-fable-5',
@@ -49,6 +77,10 @@ const PRICING_TABLE: ReadonlyArray<readonly [string, PricingEntry]> = [
     // Mythos 5 (limited access) — same rate card as Fable 5.
     'claude-mythos-5',
     { displayName: 'Mythos 5', provider: 'claude', rates: { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1 } }
+  ],
+  [
+    'claude-opus-5-5',
+    { displayName: 'Opus 5.5', provider: 'claude', rates: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 } }
   ],
   [
     'claude-opus-5',
@@ -79,12 +111,12 @@ const PRICING_TABLE: ReadonlyArray<readonly [string, PricingEntry]> = [
     { displayName: 'Opus 4', provider: 'claude', rates: { input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5 } }
   ],
   [
-    // Sonnet 5 FINAL/standard rates ($3/$15), effective Sept 1, 2026. Intro
-    // pricing of $2/$10 (5m cache write $2.50, cache read $0.20) runs only
-    // through Aug 31, 2026 — intentionally NOT used here so cost estimates
-    // don't undercount post-September usage.
+    'claude-sonnet-5-5',
+    { displayName: 'Sonnet 5.5', provider: 'claude', rates: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 } }
+  ],
+  [
     'claude-sonnet-5',
-    { displayName: 'Sonnet 5', provider: 'claude', rates: { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 } }
+    { displayName: 'Sonnet 5', provider: 'claude', rates: { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 } }
   ],
   [
     'claude-sonnet-4-6',
@@ -97,6 +129,15 @@ const PRICING_TABLE: ReadonlyArray<readonly [string, PricingEntry]> = [
   [
     'claude-sonnet-4',
     { displayName: 'Sonnet 4', provider: 'claude', rates: { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 } }
+  ],
+  [
+    // Prices are for prompts <=100K tokens ($0.50/$2.50 above); the long-prompt tier is not modeled.
+    'claude-haiku-5-5',
+    {
+      displayName: 'Haiku 5.5',
+      provider: 'claude',
+      rates: { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 }
+    }
   ],
   [
     'claude-haiku-4-5',
@@ -132,12 +173,32 @@ const PRICING_TABLE: ReadonlyArray<readonly [string, PricingEntry]> = [
   ],
 
   // Codex / OpenAI — Codex CLI reports `cached_input_tokens` (no cache-write distinction)
+  [
+    'gpt-6.3-astra',
+    { displayName: 'GPT-6.3 Astra', provider: 'codex', rates: { input: 8, output: 40, cacheRead: 0.4 } }
+  ],
+  [
+    'gpt-6.2-astra',
+    { displayName: 'GPT-6.2 Astra', provider: 'codex', rates: { input: 8, output: 40, cacheRead: 0.4 } }
+  ],
+  ['gpt-6.2-sol', { displayName: 'GPT-6.2 Sol', provider: 'codex', rates: { input: 2, output: 10, cacheRead: 0.1 } }],
+  ['gpt-6.1-sol', { displayName: 'GPT-6.1 Sol', provider: 'codex', rates: { input: 2, output: 10, cacheRead: 0.1 } }],
+  [
+    'gpt-6.1-terra',
+    { displayName: 'GPT-6.1 Terra', provider: 'codex', rates: { input: 1, output: 5, cacheRead: 0.05 } }
+  ],
+  ['gpt-6-sol', { displayName: 'GPT-6 Sol', provider: 'codex', rates: { input: 2, output: 10, cacheRead: 0.2 } }],
+  ['gpt-6-astra', { displayName: 'GPT-6 Astra', provider: 'codex', rates: { input: 10, output: 50, cacheRead: 1 } }],
+  ['gpt-6-luna', { displayName: 'GPT-6 Luna', provider: 'codex', rates: { input: 0.1, output: 0.5, cacheRead: 0.01 } }],
   ['gpt-5.6-sol', { displayName: 'GPT-5.6 Sol', provider: 'codex', rates: { input: 5, output: 30, cacheRead: 0.5 } }],
   [
     'gpt-5.6-terra',
-    { displayName: 'GPT-5.6 Terra', provider: 'codex', rates: { input: 2.5, output: 15, cacheRead: 0.25 } }
+    { displayName: 'GPT-5.6 Terra', provider: 'codex', rates: { input: 2, output: 12, cacheRead: 0.2 } }
   ],
-  ['gpt-5.6-luna', { displayName: 'GPT-5.6 Luna', provider: 'codex', rates: { input: 1, output: 6, cacheRead: 0.1 } }],
+  [
+    'gpt-5.6-luna',
+    { displayName: 'GPT-5.6 Luna', provider: 'codex', rates: { input: 0.2, output: 1.2, cacheRead: 0.02 } }
+  ],
   ['gpt-5.5', { displayName: 'GPT-5.5', provider: 'codex', rates: { input: 5, output: 30, cacheRead: 0.5 } }],
   [
     'gpt-5.4-mini',

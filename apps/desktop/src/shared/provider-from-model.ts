@@ -3,6 +3,7 @@ export type Provider = 'claude-code' | 'codex';
 const CLAUDE_MODEL_IDS = new Set([
   'opus',
   'opus[1m]',
+  'claude-opus-5-5',
   'claude-opus-5',
   'claude-opus-4-8',
   'claude-opus-4-7',
@@ -15,6 +16,14 @@ const CLAUDE_MODEL_IDS = new Set([
 ]);
 
 const CODEX_MODEL_IDS = new Set([
+  'gpt-6.3-astra',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
+  'gpt-6.1-terra',
+  'gpt-6.1-sol',
+  'gpt-6-astra',
+  'gpt-6-sol',
+  'gpt-6-luna',
   'gpt-5.6-sol',
   'gpt-5.6-terra',
   'gpt-5.6-luna',

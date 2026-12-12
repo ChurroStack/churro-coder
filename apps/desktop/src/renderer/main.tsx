@@ -8,9 +8,14 @@ import { App } from './App';
 import 'dockview-react/dist/styles/dockview.css';
 import './styles/globals.css';
 import { preloadDiffHighlighter } from './lib/themes/diff-view-highlighter';
+import { maybeInstallJsWindowDrag } from './lib/js-window-drag';
 
 // Preload shiki highlighter for diff view (prevents delay when opening diff sidebar)
 preloadDiffHighlighter();
+
+// macOS 27.x: native `-webkit-app-region` drag intermittently stops working, so
+// drive window drags from JS there (no-op on other platforms / older macOS).
+maybeInstallJsWindowDrag();
 
 // Suppress ResizeObserver loop error - this is a non-fatal browser warning
 // that can occur when layout changes trigger observation callbacks

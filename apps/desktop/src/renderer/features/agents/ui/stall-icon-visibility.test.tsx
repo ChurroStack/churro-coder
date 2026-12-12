@@ -20,7 +20,8 @@ import React from 'react';
 vi.mock('@/lib/trpc', () => ({
   trpc: {
     terminal: {
-      stream: { useSubscription: vi.fn() }
+      stream: { useSubscription: vi.fn() },
+      lifecycle: { useSubscription: vi.fn() }
     }
   }
 }));

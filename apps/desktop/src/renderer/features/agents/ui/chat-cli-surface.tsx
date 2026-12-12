@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAtom, useAtomValue, useSetAtom, useStore } from 'jotai';
+import { selectAtom } from 'jotai/utils';
 import { Terminal } from '@/features/terminal/terminal';
 import { trpc } from '@/lib/trpc';
 import { HARNESS_LABELS, type Harness } from '../lib/harness-icons';
@@ -121,10 +122,19 @@ export function ChatCliSurface({
   const [showHardResetDialog, setShowHardResetDialog] = useAtom(subChatHardResetDialogOpenAtomFamily(subChatId));
   const [hardResetClearScrollback, setHardResetClearScrollback] = useState(false);
   const store = useStore();
-  const [pendingQuestions, setPendingQuestions] = useAtom(pendingUserQuestionsAtom);
-  const pendingQuestion = pendingQuestions.get(subChatId);
-  const [expiredQuestions, setExpiredQuestions] = useAtom(expiredUserQuestionsAtom);
-  const expiredQuestion = expiredQuestions.get(subChatId);
+  // The question/file atoms are global Maps keyed by subChatId. Subscribing to the whole Map
+  // re-rendered EVERY mounted CLI surface whenever ANY sub-chat's entry changed (per the
+  // per-subChat isolation invariant), so read just this sub-chat's slice via selectAtom
+  // (Object.is on the entry → no re-render when a sibling's entry changes) and take the
+  // setters separately.
+  const setPendingQuestions = useSetAtom(pendingUserQuestionsAtom);
+  const setExpiredQuestions = useSetAtom(expiredUserQuestionsAtom);
+  const pendingQuestion = useAtomValue(
+    useMemo(() => selectAtom(pendingUserQuestionsAtom, (m) => m.get(subChatId)), [subChatId])
+  );
+  const expiredQuestion = useAtomValue(
+    useMemo(() => selectAtom(expiredUserQuestionsAtom, (m) => m.get(subChatId)), [subChatId])
+  );
   // Prefer the live question; fall back to an expired one (disabled, "the agent
   // may ask again"). Mirrors the builtin/Codex surface.
   const displayQuestion = pendingQuestion ?? expiredQuestion;
@@ -449,7 +459,7 @@ export function ChatCliSurface({
   // conversation and the MCP reminder needs to be re-injected on its first
   // message — but the module-level mcpInjectedSessions Set still says "done".
   // Clear it here so submitToCli re-injects on the next user message.
-  trpc.terminal.stream.useSubscription(paneId, {
+  trpc.terminal.lifecycle.useSubscription(paneId, {
     onData: (event) => {
       if (event.type === 'exit') {
         forgetMcpInjected(subChatId);
@@ -472,8 +482,8 @@ export function ChatCliSurface({
   } = useWorkflowActions(chatId ?? null, subChatId);
   const isNextActionPending = workflow?.next ? !!isActionPending[workflow.next.actionKind] : false;
   const cliBusy = useAtomValue(useMemo(() => cliBusyAtomFamily(subChatId), [subChatId]));
-  const subChatFiles = useAtomValue(subChatFilesAtom);
-  const changedFiles = useMemo(() => subChatFiles.get(subChatId) ?? [], [subChatFiles, subChatId]);
+  const subChatFiles = useAtomValue(useMemo(() => selectAtom(subChatFilesAtom, (m) => m.get(subChatId)), [subChatId]));
+  const changedFiles = useMemo(() => subChatFiles ?? [], [subChatFiles]);
   const handleNotchAction = useCallback(
     (kind: WorkflowActionKind) => {
       console.log(`[cli-notch] subChat=${subChatId} harness=${harness} action=${kind} outcome=invoked`);

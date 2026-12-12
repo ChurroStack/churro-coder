@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { observable } from '@trpc/server/observable';
 import { getProviderForModelId } from '../../../../shared/provider-from-model';
 import { cliMcpReminder } from '../../../../shared/cli-mcp-reminder';
@@ -66,6 +66,8 @@ import {
   rejectAllForSubChat
 } from '../../mcp/pending-cli-questions';
 import type { CliUserQuestionEntry } from '../../mcp/pending-cli-questions';
+import { timedSync } from '../../perf/slow-op';
+import { walkNewestFirst } from './newest-first-walk';
 import {
   parseClaudeCommitResponse,
   parseOllamaCommitResponse,
@@ -2446,6 +2448,14 @@ export const chatsRouter = router({
       return null;
     }
 
+    // This is polled every 30 s from the renderer. A worktree directory that was deleted or
+    // moved outside the app makes `simpleGit(path)` throw "Cannot use simple-git on a directory
+    // that does not exist" (reported to Sentry on every poll) — treat it as "no PR status".
+    if (!existsSync(chat.worktreePath)) {
+      console.warn(`[chats.getPrStatus] worktree missing chat=${input.chatId} — skipping PR status`);
+      return null;
+    }
+
     const status = await fetchPRStatus(chat.worktreePath);
 
     // Compute how many commits the current branch is behind its base branch
@@ -2738,49 +2748,28 @@ export const chatsRouter = router({
    * Logic must match active-chat.tsx hasUnapprovedPlan
    * REQUIRES openSubChatIds to avoid loading all sub-chats (performance optimization)
    */
-  getPendingPlanApprovals: publicProcedure
-    .input(z.object({ openSubChatIds: z.array(z.string()) }))
-    .query(({ input }) => {
-      const db = getDatabase();
-      if (input.openSubChatIds.length === 0) return [];
+  getPendingPlanApprovals: publicProcedure.input(z.object({ openSubChatIds: z.array(z.string()) })).query(({ input }) =>
+    timedSync(
+      'chats.getPendingPlanApprovals',
+      () => {
+        const db = getDatabase();
+        if (input.openSubChatIds.length === 0) return [];
 
-      // Filter to plan-mode sub_chats only — most won't have pending approvals
-      const planSubChats = db
-        .select({ chatId: subChats.chatId, subChatId: subChats.id })
-        .from(subChats)
-        .where(and(inArray(subChats.id, input.openSubChatIds), eq(subChats.mode, 'plan')))
-        .all();
+        // Filter to plan-mode sub_chats only — most won't have pending approvals
+        const planSubChats = db
+          .select({ chatId: subChats.chatId, subChatId: subChats.id })
+          .from(subChats)
+          .where(and(inArray(subChats.id, input.openSubChatIds), eq(subChats.mode, 'plan')))
+          .all();
 
-      if (planSubChats.length === 0) return [];
+        if (planSubChats.length === 0) return [];
 
-      const planSubChatIds = planSubChats.map((sc) => sc.subChatId).filter(Boolean) as string[];
+        type ApprovalMsg = { role: string; parts: any[]; metadata?: any };
 
-      // Load all messages for these sub_chats in one query
-      const allRows = db
-        .select()
-        .from(messages)
-        .where(inArray(messages.subChatId, planSubChatIds))
-        .orderBy(messages.subChatId, asc(messages.idx))
-        .all();
-
-      const msgsBySubChat = new Map<string, Array<{ role: string; parts: any[]; metadata?: any }>>();
-      for (const row of allRows) {
-        if (!msgsBySubChat.has(row.subChatId)) msgsBySubChat.set(row.subChatId, []);
-        try {
-          const parts = JSON.parse(row.parts);
-          const metadata = row.metadata ? JSON.parse(row.metadata) : undefined;
-          msgsBySubChat
-            .get(row.subChatId)!
-            .push({ role: row.role, parts, ...(metadata !== undefined ? { metadata } : {}) });
-        } catch {
-          // skip unparseable rows
-        }
-      }
-
-      const hasPendingPlanApproval = (msgs: Array<{ role: string; parts: any[]; metadata?: any }>): boolean => {
-        for (let i = msgs.length - 1; i >= 0; i--) {
-          const msg = msgs[i];
-          if (!msg || msg.role !== 'assistant' || !msg.parts) continue;
+        // Decision for ONE message, newest-first: true/false = decisive, undefined = keep walking.
+        // (Same rules as the former whole-history scan; see active-chat.tsx hasUnapprovedPlan.)
+        const decideApproval = (msg: ApprovalMsg | undefined): boolean | undefined => {
+          if (!msg || msg.role !== 'assistant' || !msg.parts) return undefined;
 
           const exitPlanPart = msg.parts.find((p: any) => p.type === 'tool-ExitPlanMode');
           if (exitPlanPart && exitPlanPart.output !== undefined) return true;
@@ -2813,19 +2802,55 @@ export const chatsRouter = router({
           ) {
             return true;
           }
-        }
-        return false;
-      };
+          return undefined;
+        };
 
-      const pendingApprovals: Array<{ subChatId: string; chatId: string }> = [];
-      for (const sc of planSubChats) {
-        if (!sc.subChatId || !sc.chatId) continue;
-        if (hasPendingPlanApproval(msgsBySubChat.get(sc.subChatId) ?? [])) {
-          pendingApprovals.push({ subChatId: sc.subChatId, chatId: sc.chatId });
+        // Walk each sub-chat's messages NEWEST-FIRST in small pages and stop at the first decisive
+        // message. This polls every 5 s per open plan-mode sub-chat, and it used to SELECT * +
+        // JSON.parse every row of every plan sub-chat's whole history (a 2+ MB session re-parsed
+        // every tick). Decisive messages are almost always within the last few rows, so typical
+        // cost is one small page; the result is identical because the old loop also walked
+        // newest-first and returned at the first decisive message.
+        const hasPendingPlanApproval = (subChatId: string): boolean =>
+          walkNewestFirst(
+            (beforeIdx, pageSize) =>
+              db
+                .select()
+                .from(messages)
+                .where(
+                  beforeIdx === null
+                    ? eq(messages.subChatId, subChatId)
+                    : and(eq(messages.subChatId, subChatId), lt(messages.idx, beforeIdx))
+                )
+                .orderBy(desc(messages.idx))
+                .limit(pageSize)
+                .all(),
+            (row) => {
+              let msg: ApprovalMsg;
+              try {
+                const parts = JSON.parse(row.parts);
+                const metadata = row.metadata ? JSON.parse(row.metadata) : undefined;
+                msg = { role: row.role, parts, ...(metadata !== undefined ? { metadata } : {}) };
+              } catch {
+                return undefined; // skip unparseable rows
+              }
+              return decideApproval(msg);
+            },
+            false
+          );
+
+        const pendingApprovals: Array<{ subChatId: string; chatId: string }> = [];
+        for (const sc of planSubChats) {
+          if (!sc.subChatId || !sc.chatId) continue;
+          if (hasPendingPlanApproval(sc.subChatId)) {
+            pendingApprovals.push({ subChatId: sc.subChatId, chatId: sc.chatId });
+          }
         }
-      }
-      return pendingApprovals;
-    }),
+        return pendingApprovals;
+      },
+      { openSubChats: input.openSubChatIds.length }
+    )
+  ),
 
   /**
    * Get worktree status for archive dialog
@@ -3703,8 +3728,7 @@ export const chatsRouter = router({
       const belongsToChat = (subChatId: string): boolean => {
         try {
           const row = db.select({ chatId: subChats.chatId }).from(subChats).where(eq(subChats.id, subChatId)).get() as
-            | { chatId: string }
-            | undefined;
+            { chatId: string } | undefined;
           return row?.chatId === chatId;
         } catch {
           return false;

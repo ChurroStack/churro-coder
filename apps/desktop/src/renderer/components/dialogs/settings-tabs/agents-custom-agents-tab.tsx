@@ -127,10 +127,10 @@ function AgentDetail({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="inherit">Inherit from parent</SelectItem>
-              <SelectItem value="sonnet">Sonnet 5</SelectItem>
-              <SelectItem value="opus">Opus 5</SelectItem>
-              <SelectItem value="haiku">Haiku 4.5</SelectItem>
-              <SelectItem value="fable">Fable 5</SelectItem>
+              <SelectItem value="sonnet">Sonnet 5.5</SelectItem>
+              <SelectItem value="opus">Opus 5.5</SelectItem>
+              <SelectItem value="haiku">Haiku 5.5</SelectItem>
+              <SelectItem value="fable">Fable 5.2</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -257,10 +257,10 @@ function CreateAgentForm({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="inherit">Inherit from parent</SelectItem>
-              <SelectItem value="sonnet">Sonnet 5</SelectItem>
-              <SelectItem value="opus">Opus 5</SelectItem>
-              <SelectItem value="haiku">Haiku 4.5</SelectItem>
-              <SelectItem value="fable">Fable 5</SelectItem>
+              <SelectItem value="sonnet">Sonnet 5.5</SelectItem>
+              <SelectItem value="opus">Opus 5.5</SelectItem>
+              <SelectItem value="haiku">Haiku 5.5</SelectItem>
+              <SelectItem value="fable">Fable 5.2</SelectItem>
             </SelectContent>
           </Select>
         </div>

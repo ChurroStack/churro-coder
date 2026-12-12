@@ -1,8 +1,9 @@
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { UsageEntry } from './types';
 import { walkJsonlFiles } from './jsonl-walk';
+import { forEachJsonlLine, JSONL_SCAN_CONCURRENCY, mapLimit } from './jsonl-stream';
 
 const acceptClaude = (name: string) => name.endsWith('.jsonl');
 
@@ -95,40 +96,38 @@ export async function readClaudeUsage(sinceMs: number | null = null, prelistedFi
   }
 
   const entries: UsageEntry[] = [];
-  await Promise.all(
-    files.map(async (file) => {
-      if (sinceMs !== null) {
-        try {
-          const st = await stat(file);
-          if (st.mtimeMs < sinceMs) return;
-        } catch {
-          return;
-        }
-      }
-      let raw: string;
+  // Bounded concurrency + streaming (see jsonl-stream.ts): the old Promise.all(readFile) held
+  // every transcript in memory at once, ~3x its size each.
+  await mapLimit(files, JSONL_SCAN_CONCURRENCY, async (file) => {
+    if (sinceMs !== null) {
       try {
-        raw = await readFile(file, 'utf8');
+        const st = await stat(file);
+        if (st.mtimeMs < sinceMs) return;
       } catch {
         return;
       }
-      // Claude writes one JSONL per session named `<session-id>.jsonl`; the
-      // stem is the session id we match against subChats.cliSessionId/sessionId.
-      const base = file.slice(file.lastIndexOf('/') + 1);
-      const sessionId = base.endsWith('.jsonl') ? base.slice(0, -'.jsonl'.length) : null;
-      // cwd is stamped on the session's records (constant per session); carry the
-      // last-seen value forward so every entry is attributed to its project.
-      let cwd: string | null = null;
-      for (const line of raw.split('\n')) {
-        const rec = parseLine(line);
-        if (!rec) continue;
-        if (rec.cwd) cwd = rec.cwd;
-        const entry = toEntry(rec, sessionId, cwd);
-        if (!entry) continue;
-        if (sinceMs !== null && entry.ts < sinceMs) continue;
-        entries.push(entry);
-      }
-    })
-  );
+    }
+    // Claude writes one JSONL per session named `<session-id>.jsonl`; the
+    // stem is the session id we match against subChats.cliSessionId/sessionId.
+    const base = file.slice(file.lastIndexOf('/') + 1);
+    const sessionId = base.endsWith('.jsonl') ? base.slice(0, -'.jsonl'.length) : null;
+    // cwd is stamped on the session's records (constant per session); carry the
+    // last-seen value forward so every entry is attributed to its project.
+    let cwd: string | null = null;
+    const fileEntries: UsageEntry[] = [];
+    const ok = await forEachJsonlLine(file, (line) => {
+      const rec = parseLine(line);
+      if (!rec) return;
+      if (rec.cwd) cwd = rec.cwd;
+      const entry = toEntry(rec, sessionId, cwd);
+      if (!entry) return;
+      if (sinceMs !== null && entry.ts < sinceMs) return;
+      fileEntries.push(entry);
+    });
+    // Same semantics as the old readFile failure: an unreadable file contributes nothing
+    // (never a partial set from a mid-read error).
+    if (ok) for (const e of fileEntries) entries.push(e);
+  });
   return entries;
 }
 

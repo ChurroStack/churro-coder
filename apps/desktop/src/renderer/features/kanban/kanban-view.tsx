@@ -184,10 +184,12 @@ export function KanbanView() {
     return allIds;
   }, [chats, archivedChats, openSubChatsVersion]);
 
-  // Pending plan approvals from DB
+  // Pending plan approvals from DB. Sorted ids → same react-query key as the sidebar's
+  // query for the same set, so they dedupe to one fetch.
+  const sortedOpenSubChatIds = useMemo(() => [...allOpenSubChatIds].sort(), [allOpenSubChatIds]);
   const { data: pendingPlanApprovalsData } = trpc.chats.getPendingPlanApprovals.useQuery(
-    { openSubChatIds: allOpenSubChatIds },
-    { refetchInterval: 5000, enabled: allOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
+    { openSubChatIds: sortedOpenSubChatIds },
+    { refetchInterval: 5000, enabled: sortedOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
   );
 
   // File stats from DB

@@ -294,6 +294,12 @@ if (gotTheLock) {
 
     console.log(`[App] Starting Churro Coder${IS_DEV ? ' (DEV)' : ''}...`);
 
+    // Main-event-loop health probe (silent unless a 30s window's p99 delay >= 50ms).
+    // Terminal echo and every tRPC call ride this loop, so stalls here are felt as UI lag.
+    import('./lib/perf/event-loop-monitor')
+      .then((m) => m.startEventLoopMonitor())
+      .catch((e) => console.warn('[perf:eventloop] failed to start:', e));
+
     // Verify protocol registration after app is ready
     // This helps diagnose first-install issues where the protocol isn't recognized yet
     verifyProtocolRegistration();

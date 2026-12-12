@@ -4,15 +4,22 @@ export const CLAUDE_MODELS = [
   {
     id: 'opus',
     name: 'Opus',
-    version: '5',
+    version: '5.5',
     contextWindow: 200_000,
     thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
   },
   {
     id: 'opus[1m]',
     name: 'Opus',
-    version: '5 1M',
+    version: '5.5 1M',
     contextWindow: 1_000_000,
+    thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
+  },
+  {
+    id: 'claude-opus-5-5',
+    name: 'Opus',
+    version: '5.5',
+    contextWindow: 200_000,
     thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
   },
   {
@@ -30,47 +37,40 @@ export const CLAUDE_MODELS = [
     thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
   },
   {
-    id: 'claude-opus-4-7',
-    name: 'Opus',
-    version: '4.7',
-    contextWindow: 200_000,
-    thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
-  },
-  {
-    id: 'claude-opus-4-6',
-    name: 'Opus',
-    version: '4.6',
-    contextWindow: 200_000,
-    thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
-  },
-  {
     id: 'sonnet',
     name: 'Sonnet',
-    version: '5',
+    version: '5.5',
     contextWindow: 200_000,
     thinkings: ['off', 'low', 'medium', 'high'] as ClaudeThinkingLevel[]
   },
   {
     id: 'sonnet[1m]',
     name: 'Sonnet',
-    version: '5 1M',
+    version: '5.5 1M',
     contextWindow: 1_000_000,
     thinkings: ['off', 'low', 'medium', 'high'] as ClaudeThinkingLevel[]
   },
   {
     id: 'haiku',
     name: 'Haiku',
-    version: '4.5',
+    version: '5.5',
     contextWindow: 200_000,
     thinkings: ['off', 'low', 'medium', 'high'] as ClaudeThinkingLevel[]
   },
   {
     id: 'fable',
     name: 'Fable',
-    version: '5',
+    version: '5.2',
     contextWindow: 1_000_000,
     thinkings: ['off', 'low', 'medium', 'high', 'xhigh', 'max'] as ClaudeThinkingLevel[]
   }
+];
+
+// Retired pins — not shown in pickers but kept so stored prefs / historical
+// messages still resolve a label + context window (mirrors CODEX_LEGACY_MODELS).
+export const CLAUDE_LEGACY_MODELS = [
+  { id: 'claude-opus-4-7', name: 'Opus', version: '4.7', contextWindow: 200_000 },
+  { id: 'claude-opus-4-6', name: 'Opus', version: '4.6', contextWindow: 200_000 }
 ];
 
 // CLI-only model aliases surfaced in the Claude CLI window's model switcher
@@ -112,45 +112,64 @@ export type CodexThinkingLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | '
 
 export const CODEX_MODELS = [
   {
-    id: 'gpt-5.6-sol',
-    name: 'GPT-5.6-Sol',
-    contextWindow: 372_000,
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2-Sol',
+    contextWindow: 500_000,
     thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
   },
   {
-    id: 'gpt-5.6-terra',
-    name: 'GPT-5.6-Terra',
-    contextWindow: 372_000,
+    id: 'gpt-6.2-astra',
+    name: 'GPT-6.2-Astra',
+    contextWindow: 272_000,
     thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
+  },
+  {
+    id: 'gpt-6.1-terra',
+    name: 'GPT-6.1-Terra',
+    contextWindow: 500_000,
+    thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
+  },
+  {
+    id: 'gpt-6.1-sol',
+    name: 'GPT-6.1-Sol',
+    contextWindow: 500_000,
+    thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
+  },
+  {
+    id: 'gpt-6-astra',
+    name: 'GPT-6-Astra',
+    contextWindow: 272_000,
+    thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
+  },
+  {
+    id: 'gpt-6-sol',
+    name: 'GPT-6-Sol',
+    contextWindow: 272_000,
+    thinkings: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as CodexThinkingLevel[]
+  },
+  {
+    id: 'gpt-6-luna',
+    name: 'GPT-6-Luna',
+    contextWindow: 272_000,
+    thinkings: ['low', 'medium', 'high', 'xhigh', 'max'] as CodexThinkingLevel[]
   },
   {
     id: 'gpt-5.6-luna',
     name: 'GPT-5.6-Luna',
-    contextWindow: 372_000,
+    contextWindow: 272_000,
     thinkings: ['low', 'medium', 'high', 'xhigh', 'max'] as CodexThinkingLevel[]
-  },
-  {
-    id: 'gpt-5.5',
-    name: 'GPT-5.5',
-    contextWindow: 272_000,
-    thinkings: ['low', 'medium', 'high', 'xhigh'] as CodexThinkingLevel[]
-  },
-  {
-    id: 'gpt-5.4',
-    name: 'GPT-5.4',
-    contextWindow: 272_000,
-    thinkings: ['low', 'medium', 'high', 'xhigh'] as CodexThinkingLevel[]
-  },
-  {
-    id: 'gpt-5.4-mini',
-    name: 'GPT-5.4-Mini',
-    contextWindow: 272_000,
-    thinkings: ['low', 'medium', 'high', 'xhigh'] as CodexThinkingLevel[]
   }
 ];
 
-// Retired models — not shown in pickers but kept so stored prefs still resolve label/context.
+// Retired / not-yet-listed models — not shown in pickers but kept so stored prefs still resolve label/context.
+// (gpt-6.3-astra is documented upstream but rollout-gated, so it is resolvable here but not offered.)
 export const CODEX_LEGACY_MODELS = [
+  { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', contextWindow: 272_000 },
+  { id: 'gpt-5.6-sol', name: 'GPT-5.6-Sol', contextWindow: 272_000 },
+  { id: 'gpt-5.6-terra', name: 'GPT-5.6-Terra', contextWindow: 272_000 },
+  { id: 'gpt-5.5', name: 'GPT-5.5', contextWindow: 272_000 },
+  { id: 'gpt-5.4', name: 'GPT-5.4', contextWindow: 272_000 },
+  { id: 'gpt-5.4-mini', name: 'GPT-5.4-Mini', contextWindow: 272_000 },
   { id: 'gpt-5.3-codex', name: 'Codex 5.3', contextWindow: 400_000 },
   { id: 'gpt-5.3-codex-spark', name: 'Codex 5.3 Spark', contextWindow: 128_000 },
   { id: 'gpt-5.2-codex', name: 'Codex 5.2', contextWindow: 400_000 },
@@ -158,7 +177,7 @@ export const CODEX_LEGACY_MODELS = [
   { id: 'gpt-5.1-codex-mini', name: 'Codex 5.1 Mini', contextWindow: 400_000 }
 ];
 
-export const DEFAULT_CODEX_MODEL_ID = 'gpt-5.6-terra';
+export const DEFAULT_CODEX_MODEL_ID = 'gpt-6.2-sol';
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
 
 export function getDefaultCodexModel() {
@@ -172,7 +191,7 @@ export function resolveCodexModel(modelId: string | undefined) {
 export function getModelContextWindow(modelId: string | undefined): number | undefined {
   if (!modelId) return undefined;
   const normalizedId = modelId.trim().toLowerCase();
-  const model = [...CLAUDE_MODELS, ...CLI_MODEL_ALIASES, ...CODEX_MODELS, ...CODEX_LEGACY_MODELS].find(
+  const model = [...CLAUDE_MODELS, ...CLAUDE_LEGACY_MODELS, ...CLI_MODEL_ALIASES, ...CODEX_MODELS, ...CODEX_LEGACY_MODELS].find(
     (entry) => entry.id.toLowerCase() === normalizedId
   );
   return model?.contextWindow;
@@ -236,7 +255,7 @@ export function formatModelLabel(rawId: string | undefined): string {
     return rawId;
   }
 
-  const exact = CLAUDE_MODELS.find((m) => m.id.toLowerCase() === lower);
+  const exact = [...CLAUDE_MODELS, ...CLAUDE_LEGACY_MODELS].find((m) => m.id.toLowerCase() === lower);
   if (exact) return `Claude ${exact.name} ${exact.version}`;
 
   // CLI-only aliases (e.g. `opusplan`) may be stored as a CLI sub-chat's model.

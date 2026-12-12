@@ -1,5 +1,4 @@
 import type * as pty from 'node-pty';
-import type { Terminal as HeadlessTerminal } from '@xterm/headless';
 
 export type TerminalOutputState = 'idle' | 'running';
 
@@ -27,8 +26,8 @@ export interface TerminalSession {
   intentionalKill?: boolean;
   /**
    * Idle detection config presence flag. When set, the manager runs a
-   * cursor-activity sampler against {@link headlessTerminal} and emits
-   * `state:` events on idle↔running transitions.
+   * byte-activity sampler and emits `state:` events on idle↔running
+   * transitions.
    */
   idleDetection?: TerminalBootstrap['idleDetection'];
   /**
@@ -46,22 +45,18 @@ export interface TerminalSession {
    * continuations and direct TUI typing. See manager.ts markCliTurnStart().
    */
   hasStartedTurn?: boolean;
-  /** Mirror parser used to count cursor moves per sampling window. */
-  headlessTerminal?: HeadlessTerminal;
-  /** Sampler that evaluates cursor-move rate every IDLE_TUNING.windowMs. */
+  /** Sampler that evaluates PTY byte activity every IDLE_TUNING.windowMs. */
   idleSamplerInterval?: ReturnType<typeof setInterval>;
-  /** Cursor-move count accumulator for the current sampling window. */
-  pendingMoves?: number;
   /** Raw PTY byte count accumulator for the current sampling window. */
   pendingBytes?: number;
   /**
    * Ring of the last N windows' "active" flags (1 if the window saw any
-   * cursor moves OR any PTY bytes; 0 otherwise). Newest pushed at tail.
+   * PTY bytes; 0 otherwise). Newest pushed at tail.
    */
   recentMoves?: number[];
   /**
-   * Wall-clock ms until which the activity sampler ignores incoming bytes /
-   * cursor moves. Stamped by `manager.resize()` on a real geometry change so
+   * Wall-clock ms until which the activity sampler ignores incoming PTY
+   * bytes. Stamped by `manager.resize()` on a real geometry change so
    * the SIGWINCH-triggered TUI repaint burst doesn't false-positive into
    * `running`. During suppression the sampler drains counters but preserves
    * the ring + state untouched (no bias either direction).
@@ -81,6 +76,14 @@ export interface TerminalExitEvent {
 }
 
 export type TerminalEvent = TerminalDataEvent | TerminalExitEvent;
+
+/**
+ * Payload-free "bytes are flowing" signal for consumers that only need to know a
+ * pane is alive (stuck/silence detection) or has exited — NOT the output itself.
+ * Throttled in the router (see pane-activity-throttle.ts) so a busy TUI doesn't
+ * serialize + IPC every PTY chunk once per extra subscriber.
+ */
+export type PaneLifecycleEvent = { type: 'activity' } | TerminalExitEvent;
 
 /**
  * Multiplexed event for `cli:*` panes. Emitted by the terminal manager on
@@ -134,8 +137,8 @@ export interface TerminalBootstrap {
    */
   mcpReminderInjected?: boolean;
   /**
-   * Presence of this object opts the session into cursor-activity-based idle
-   * detection (runs an @xterm/headless mirror, emits `state:` transitions).
+   * Presence of this object opts the session into byte-activity-based idle
+   * detection (emits `state:` transitions).
    * `silenceMs` is only consulted by the initial-input-chunks startup gate in
    * session.ts — steady-state detection uses fixed tuning constants in
    * manager.ts.

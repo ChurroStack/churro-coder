@@ -350,10 +350,12 @@ export function AgentsSubChatsSidebar({
   }, [activePendingQuestionsMap, expiredQuestionsMap]);
   const defaultAgentMode = useAtomValue(defaultAgentModeAtom);
 
-  // Pending plan approvals from DB - only for open sub-chats
+  // Pending plan approvals from DB - only for open sub-chats (sorted → shared query key,
+  // see usePendingPlanApprovals).
+  const sortedOpenSubChatIds = useMemo(() => [...openSubChatIds].sort(), [openSubChatIds]);
   const { data: pendingPlanApprovalsData } = trpc.chats.getPendingPlanApprovals.useQuery(
-    { openSubChatIds },
-    { refetchInterval: 5000, enabled: openSubChatIds.length > 0, placeholderData: (prev) => prev }
+    { openSubChatIds: sortedOpenSubChatIds },
+    { refetchInterval: 5000, enabled: sortedOpenSubChatIds.length > 0, placeholderData: (prev) => prev }
   );
   const pendingPlanApprovals = useMemo(() => {
     const set = new Set<string>();
